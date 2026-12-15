@@ -126,8 +126,11 @@ namespace ProjectCalendar.UI
             clock=Text(DateTime.Now.ToString("HH:mm:ss"),32);
             clock.FontFamily=new FontFamily("Segoe UI");
             clock.FontWeight=FontWeights.Light;
-            var head=Pair(clock,Row(IconButton(SettingsIcon,"设置",()=>Navigate(Page.Settings)),
-                IconButton(CloseIcon,"关闭",Hide)),43);
+            var tools=Row();
+            if(selected!=today) tools.Children.Add(TodayButton(()=>SelectDay(today)).Space(0,0,8));
+            tools.Children.Add(IconButton(SettingsIcon,"设置",()=>Navigate(Page.Settings)));
+            tools.Children.Add(IconButton(CloseIcon,"关闭",Hide));
+            var head=Pair(clock,tools,43);
             var subtitle=Text(today.ToString("yyyy年M月d日  ")+Week(today)+"    农历"+LunarCalendar.Full(today),12.5,Soft);
             subtitle.ToolTip=subtitle.Text;
             var holiday=data.NextHoliday(today);
@@ -141,9 +144,8 @@ namespace ProjectCalendar.UI
                 holidayLink=ActionButton(label.Space(5,0,3),"查看"+holiday.Name+"假期  "+range,
                     ()=>SelectDay(holiday.Start),27);
             }
-            var back=selected==today ? LabelButton("今天",()=>SelectDay(today),Aqua) : TodayButton(()=>SelectDay(today));
             var nav=Pair(Text(selected.ToString("yyyy 年 M 月"),16),
-                Row(back,IconButton(ArrowLeft,"上个月",()=>ShiftMonth(-1)),
+                Row(IconButton(ArrowLeft,"上个月",()=>ShiftMonth(-1)),
                     IconButton(ArrowRight,"下个月",()=>ShiftMonth(1))),40);
             var days=MonthView.Build(data,selected,today,selected,SelectDay);
             var date=(selected==today ? "今天   " : "")+selected.ToString("M 月 d 日   ")+Week(selected);
@@ -235,10 +237,15 @@ namespace ProjectCalendar.UI
         }
         private UIElement Footer()
         {
-            var open=ActionButton(Row(Icon(File,16,Aqua),Text("打开 Excel",13,Aqua).Space(6)),"打开排期表",app.OpenWorkbook,34,111);
-            open.HorizontalAlignment=HorizontalAlignment.Left;
-            open.HorizontalContentAlignment=HorizontalAlignment.Left;
-            open.Padding=new Thickness(0);
+            Button Open(WorkbookKind kind)
+            {
+                var name=Preferences.Title(kind);
+                var button=ActionButton(Row(Icon(File,15,Aqua),Text(name,13,Aqua).Space(5)),
+                    "打开"+name+"表",()=>app.OpenWorkbook(kind),34,92);
+                button.ToolTip="打开"+name+"表\n"+app.Prefs.Workbook(kind);
+                return button;
+            }
+            var open=Row(Open(WorkbookKind.Team),Open(WorkbookKind.Personal));
             string status=error!="" ? "更新失败" : app.Store.LastRead?.ToString("HH:mm:ss 已读取") ?? "等待读取";
             var read=Text(status,12,error!="" ? Amber : Muted);
             var refresh=IconButton(RefreshIcon,"重新读取排期表",()=>{

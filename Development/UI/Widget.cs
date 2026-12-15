@@ -139,15 +139,28 @@ namespace ProjectCalendar.UI
             var date=ink.Type(stamp,ink.Mono ? 32 : 26,ink.Main,ink.Mono);
             var weekday=ink.Type(Week(today),14,ink.Song ? "#FFFFFF" : ink.Sub);
             var label=Box(weekday,ink.Song ? "#AA4835" : "#00000000",2,ink.Song ? 5 : 0,ink.Song ? 2 : 0);
-            var caption=Row(date,label.Space(12,4));
-            if(ink.Clear)
-                caption.Children.Add(ink.Type(LunarCalendar.Full(today),12.5,ink.Quiet).Space(9,5));
+            var browsing=target!=null || month.Year!=today.Year || month.Month!=today.Month;
+            var caption=Row(date);
+            if(browsing && ink.Clear)
+            {
+                var detail=Column(label,ink.Type(LunarCalendar.Full(today),11,ink.Quiet));
+                detail.VerticalAlignment=VerticalAlignment.Center;
+                caption.Children.Add(detail.Space(10));
+            }
+            else
+            {
+                caption.Children.Add(label.Space(12,4));
+                if(ink.Clear) caption.Children.Add(ink.Type(LunarCalendar.Full(today),12.5,ink.Quiet).Space(9,5));
+            }
             var grip=Box(Icon(Move,18,ink.Quiet),"#01000000",2,8,8);
             grip.Cursor=Cursors.SizeAll;
             grip.ToolTip="长按拖动日历，拖动边缘等比缩放";
             AutomationProperties.SetName(grip,"长按移动日历");
             DesktopHost.SetMoveHandle(grip,true);
-            return Pair(caption,grip,46).Space(3,-5,0,5);
+            var actions=Row();
+            if(browsing) actions.Children.Add(TodayButton(()=>GoTo(today),ink).Space(0,0,4));
+            actions.Children.Add(grip);
+            return Pair(caption,actions,46).Space(3,-5,0,5);
         }
 
         private FrameworkElement NavigationPair(Button previous,Button following)
@@ -159,7 +172,7 @@ namespace ProjectCalendar.UI
         private Grid VersionLine()
         {
             if(version==null) return Pair(ink.Type("近期安排",18,ink.Main,true),
-                ink.Type("从托盘打开 Excel 添加版本",12,ink.Quiet),38).Space(4,0,4);
+                ink.Type("从托盘打开团队排期添加版本",12,ink.Quiet),38).Space(4,0,4);
             var name=ink.Type(version.Name,17,ink.Main,!ink.Clear);
             name.ToolTip=version.Name;
             name.HorizontalAlignment=HorizontalAlignment.Left;
@@ -260,14 +273,11 @@ namespace ProjectCalendar.UI
         }
         private FrameworkElement MonthHeader()
         {
-            var back=target!=null || month.Year!=today.Year || month.Month!=today.Month;
-            var nav=Row();
-            if(back) nav.Children.Add(TodayButton(()=>GoTo(today),ink).Space(0,0,4));
-            nav.Children.Add(NavigationPair(Arrow(-1,"上个月",()=>ShiftMonth(-1)),Arrow(1,"下个月",()=>ShiftMonth(1))));
+            var nav=NavigationPair(Arrow(-1,"上个月",()=>ShiftMonth(-1)),Arrow(1,"下个月",()=>ShiftMonth(1)));
             var title=ink.Type(month.ToString(ink.Mono ? "yyyy / MM" : "yyyy年M月"),16,ink.Main,!ink.Clear);
             var legend=Row(MonthView.Bar(ink.Work,11,2),ink.Type("工作",11.5,ink.Sub).Space(5,0,11),
                 MonthView.Bar(ink.Rest,11,2),ink.Type("休息",11.5,ink.Sub).Space(5));
-            return Pair(Row(title,legend.Space(back ? 12 : 18,1)),nav,39);
+            return Pair(Row(title,legend.Space(18,1)),nav,39);
         }
 
         private TextBlock DayDistance(DateTime date,string prefix,string color,double size,int? length=null)

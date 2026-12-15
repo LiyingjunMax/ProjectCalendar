@@ -49,8 +49,8 @@
       <LogicalName>ProjectCalendar.Chrome.xaml</LogicalName>
     </EmbeddedResource>
     <None Include="App\app.manifest;Assets\Calendar.ico" />
-    <Content Include="Template\项目日历.xlsx" Condition="Exists('Template\项目日历.xlsx')">
-      <Link>项目日历.xlsx</Link>
+    <Content Include="Template\团队排期.xlsx;Template\个人节点.xlsx">
+      <Link>%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

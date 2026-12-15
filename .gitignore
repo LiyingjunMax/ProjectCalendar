@@ -4,7 +4,8 @@
 /Packages/
 /Preview/
 *.xls*
-!/Development/Template/项目日历.xlsx
+!/Development/Template/团队排期.xlsx
+!/Development/Template/个人节点.xlsx
 ~$*
 settings.xml
 todos.xml

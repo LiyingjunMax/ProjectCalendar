@@ -178,6 +178,10 @@ namespace ProjectCalendar.Tests
             Click(panel,"选择2027年1月8日");
             CheckTargetLine(panel,ArtTarget);
             Runner.Render(panel,"target-day");
+            var back=ButtonFor(panel,"回到今天");
+            var face=(Border)back.Content;
+            Expect((face.Background as SolidColorBrush)?.Color==Colors.White &&
+                back.TranslatePoint(new Point(),panel).Y<55,"white back-to-today button beside the date");
             Click(panel,"回到今天");
             Expect(Has(panel,"2026年12月"),"today restores current month");
             CheckTargetLine(panel);
@@ -279,7 +283,7 @@ namespace ProjectCalendar.Tests
             Border panel=null;
             void Refresh()
             {
-                todos.Sync(store.LastLoadedPath,store.Data,Today);
+                todos.Sync(store.Personal.LastLoadedPath,store.Data,Today);
                 panel=page.Build(store.Data,Today,prefs,store.Error,todos);
             }
             store.Changed+=Refresh;
@@ -349,7 +353,7 @@ namespace ProjectCalendar.Tests
                 Expect(Has(withoutVersion,"暂无版本排期") && Has(withoutVersion,"临时周会") &&
                     !Has(withoutVersion,"剩余1个工作日") && !Has(withoutVersion,"下个节点"),
                     "custom-only schedule keeps tasks without a version countdown");
-                System.IO.File.Copy(Preferences.TemplatePath,path+".tmp");
+                System.IO.File.Copy(Preferences.Template(WorkbookKind.Personal),path+".tmp");
                 System.IO.File.Replace(path+".tmp",path,null);
                 Runner.Wait(()=>todos.Items.Count==0);
                 Expect(panel.Height==Widget.BaseHeight && store.Error=="","collapse after save");

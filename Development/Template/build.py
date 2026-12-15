@@ -1,4 +1,4 @@
-"""Reproduce the bundled workbook with Codex's local spreadsheet runtime.
+"""Reproduce the two bundled workbooks with Codex's local spreadsheet runtime.
 
 Run with the bundled Python. Override CODEX_SPREADSHEET_TOOLS if the installed
 skill's container_tools directory lives outside CODEX_HOME.
@@ -16,8 +16,10 @@ HERE = Path(__file__).resolve().parent
 NODE = Path(sys.executable).resolve().parents[1] / 'node'
 CODEX_HOME = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
 SKILLS = CODEX_HOME / 'plugins/cache/openai-primary-runtime'
-FILE = '项目日历.xlsx'
-SHEETS = [('版本排期', 'G', 'I', 10), ('其他节点', 'G', 'I', 12), ('休假调班', 'D', 'F', 9)]
+WORKBOOKS = {
+    '团队排期.xlsx': [('版本排期', 'G', 'I', 10), ('休假调班', 'D', 'F', 9)],
+    '个人节点.xlsx': [('其他节点', 'G', 'I', 12)],
+}
 
 
 def tool_path():
@@ -40,6 +42,13 @@ def build(folder):
         # Remove only this temporary NTFS junction, never the dependency tree.
         modules.rmdir()
 
+    for filename, sheets in WORKBOOKS.items():
+        check_workbook(folder, tools, filename, sheets)
+    for filename in WORKBOOKS:
+        shutil.copyfile(folder / filename, HERE / filename)
+
+
+def check_workbook(folder, tools, filename, sheets):
     def check(script, *parameters):
         # The formatter tries to copy POSIX permissions. Windows creates this
         # disposable file with the same inherited ACL and has no os.fchmod.
@@ -48,14 +57,14 @@ def build(folder):
             wrapper = ['-c', 'import os, sys, runpy; os.fchmod=lambda fd,mode: None; '
                        'sys.argv.pop(0); sys.path.insert(0,os.path.dirname(sys.argv[0])); '
                        'runpy.run_path(sys.argv[0], run_name="__main__")']
-        subprocess.run([sys.executable, '-B', '-X', 'utf8', *wrapper, tools / script, FILE, *parameters],
+        subprocess.run([sys.executable, '-B', '-X', 'utf8', *wrapper, tools / script, filename, *parameters],
                        cwd=folder, check=True)
 
     common = ['--middle', '--font', 'Microsoft YaHei']
     # Normalize this Windows Excel host's actual 7-pixel padding and 9-pixel
     # digits to the checker's fixed five-pixel padding model.
     style = ['--gutter-digit-px', str(round(9 * 5 / 7))]
-    for name, last, hints, end in SHEETS:
+    for name, last, hints, end in sheets:
         common.extend(['--print-input', name])
         style.extend(['--title', f'{name}!B2:{hints}2', '--gutter', f'{name}!A',
                       '--neutral-header', f'{name}!B5:{last}5',
@@ -64,7 +73,6 @@ def build(folder):
     check('check_style.py', *common, *style)
     check('check_formulas.py')
     check('check_worksheet_order.py')
-    shutil.copyfile(folder / FILE, HERE / FILE)
 
 
 if __name__ == '__main__':

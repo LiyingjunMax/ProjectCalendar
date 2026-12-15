@@ -48,7 +48,7 @@ namespace ProjectCalendar.Core
         }
     }
 
-    // One immutable workbook snapshot can be used by both windows during a reload.
+    // Both windows can keep displaying an immutable snapshot while either workbook reloads.
     public sealed class Schedule
     {
         public static Schedule Empty { get; } = new Schedule(new List<ProjectVersion>(),
@@ -57,18 +57,40 @@ namespace ProjectCalendar.Core
         public IReadOnlyList<ProjectVersion> Versions { get; }
         public IReadOnlyList<Milestone> Milestones { get; }
         private readonly Dictionary<DateTime, IReadOnlyList<Milestone>> byDate;
-        private readonly Dictionary<DateTime, string> backgrounds;
+        private readonly IReadOnlyDictionary<DateTime, string> backgrounds;
         private readonly WorkCalendar calendar;
 
         internal Schedule(List<ProjectVersion> versions, List<Milestone> milestones,
             Dictionary<DateTime, DayInfo> overrides, Dictionary<DateTime, string> backgrounds = null)
+            : this(versions, milestones, new WorkCalendar(overrides),
+                backgrounds == null ? new Dictionary<DateTime, string>() : new Dictionary<DateTime, string>(backgrounds))
+        {
+        }
+
+        private Schedule(IEnumerable<ProjectVersion> versions, IEnumerable<Milestone> milestones,
+            WorkCalendar calendar, IReadOnlyDictionary<DateTime, string> backgrounds)
         {
             Versions = versions.OrderBy(v => v.Release).ThenBy(v => v.Start).ToList().AsReadOnly();
             Milestones = milestones.OrderBy(m => m.Date).ThenBy(m => m.Kind).ToList().AsReadOnly();
             byDate = Milestones.GroupBy(m => m.Date)
                 .ToDictionary(g => g.Key, g => (IReadOnlyList<Milestone>)g.ToList().AsReadOnly());
-            this.backgrounds = backgrounds ?? new Dictionary<DateTime, string>();
-            calendar = new WorkCalendar(overrides);
+            this.backgrounds = backgrounds;
+            this.calendar = calendar;
+        }
+
+        public static Schedule Merge(Schedule team, Schedule personal)
+        {
+            if (team == null) throw new ArgumentNullException(nameof(team));
+            if (personal == null) throw new ArgumentNullException(nameof(personal));
+
+            // Rebuild associations on every merge. A previously merged snapshot may
+            // still contain tasks from a different personal file or an older save.
+            var tasks = personal.Milestones.Where(m => m.Kind == MilestoneKind.Custom);
+            var linked = tasks.ToLookup(m => m.VersionName, StringComparer.OrdinalIgnoreCase);
+            var versions = team.Versions.Select(v => new ProjectVersion(v.Name, v.Start, v.Release,
+                v.Milestones.Where(m => m.Kind != MilestoneKind.Custom).Concat(linked[v.Name])));
+            var stages = team.Milestones.Where(m => m.Kind != MilestoneKind.Custom);
+            return new Schedule(versions, stages.Concat(tasks), team.calendar, personal.backgrounds);
         }
 
         public IReadOnlyList<Milestone> On(DateTime date) =>

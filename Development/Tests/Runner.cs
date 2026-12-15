@@ -30,7 +30,8 @@ namespace ProjectCalendar.Tests
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 CoreTests.Run();
                 TodoTests.Run();
-                var model=ExcelScheduleReader.Load(Preferences.TemplatePath);
+                Schedule Read(WorkbookKind kind) => ExcelScheduleReader.Load(Preferences.Template(kind),kind);
+                var model=Schedule.Merge(Read(WorkbookKind.Team),Read(WorkbookKind.Personal));
                 Require(model.Versions.Count==1 && model.Milestones.Count==4,"template contents");
                 var version=model.Current(Sample);
                 Require(version.Name=="示例 1.0","sample version");
@@ -80,14 +81,31 @@ namespace ProjectCalendar.Tests
             var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
             var path=Path.Combine(temp,"test.xlsx");
+            var personal=Path.Combine(temp,"personal.xlsx");
             string config=Path.Combine(temp,"settings.xml");
             try
             {
-                var p=new Preferences { Scale=1.15, Glass=.67, ShowDesktop=false, Style=CalendarStyle.Mono, Left=-264, Top=45, CustomPath=path };
+                File.Copy(Preferences.Template(WorkbookKind.Team),path);
+                File.Copy(Preferences.Template(WorkbookKind.Personal),personal);
+                var p=new Preferences { Scale=1.15, Glass=.67, ShowDesktop=false, Style=CalendarStyle.Mono, Left=-264, Top=45 };
+                var select=p.SelectWorkbook(WorkbookKind.Team,path);
+                Wait(()=>select.IsCompleted);
+                select.GetAwaiter().GetResult();
+                select=p.SelectWorkbook(WorkbookKind.Personal,personal);
+                Wait(()=>select.IsCompleted);
+                select.GetAwaiter().GetResult();
+                foreach(var invalid in new[]{personal,Preferences.Template(WorkbookKind.Personal),path+".xls"})
+                {
+                    select=p.SelectWorkbook(WorkbookKind.Team,invalid);
+                    Wait(()=>select.IsCompleted);
+                    Require(select.Exception?.GetBaseException() is InvalidDataException &&
+                        p.TeamPath==path && p.PersonalPath==personal,"reject duplicate, swapped and non-xlsx selections");
+                }
                 p.Save(config);
                 p.Save(config);
                 var saved=Preferences.Load(config);
-                Require(saved.Style==CalendarStyle.Mono && !saved.ShowDesktop && saved.Scale==1.15 && saved.Glass==.67 && saved.Left==-264 && saved.Workbook==path,"settings");
+                Require(saved.Style==CalendarStyle.Mono && !saved.ShowDesktop && saved.Scale==1.15 && saved.Glass==.67 && saved.Left==-264 &&
+                    saved.Workbook(WorkbookKind.Team)==path && saved.Workbook(WorkbookKind.Personal)==personal,"two-path settings");
                 File.WriteAllText(config,"<Preferences><Glass>0.82</Glass><Scale>0.9</Scale><Left>-1280</Left><Top>320</Top></Preferences>");
                 var migration=Preferences.Load(config);
                 Require(migration.Glass==Preferences.DefaultGlass && migration.Scale==.9 && migration.Left==-1280 && migration.Top==320 && !migration.Frosted,"migrate former opaque default");
@@ -98,25 +116,38 @@ namespace ProjectCalendar.Tests
                 Require(clear.Glass==0 && !clear.Frosted,"fully transparent glass survives restart");
                 using(var source=new ScheduleStore())
                 {
-                    File.Copy(Preferences.TemplatePath,path);
-                    int count=0;
-                    source.Changed+=()=>count++;
-                    source.Observe(path);
-                    Wait(()=>count>0);
+                    source.Observe(saved);
+                    Wait(()=>source.LastRead.HasValue);
                     var previous=source.Data;
                     Require(previous.Milestones.Count==4,source.Error);
                     File.WriteAllText(path,"partial save");
-                    Wait(()=>source.Error.Length>0);
+                    Wait(()=>source.Error.Contains("团队排期"));
                     Require(ReferenceEquals(previous,source.Data),"retain last good data");
-                    File.Copy(Preferences.TemplatePath,path+".tmp");
+                    var lastPersonal=source.Personal.Data;
+                    File.Copy(Preferences.Template(WorkbookKind.Personal),personal+".tmp");
+                    File.Replace(personal+".tmp",personal,null);
+                    Wait(()=>source.Personal.Data!=lastPersonal);
+                    Require(source.Error.Contains("团队排期") && source.Data.Versions.Count==1,"personal reload during team error");
+                    File.Copy(Preferences.Template(WorkbookKind.Team),path+".tmp");
                     var elapsed=Stopwatch.StartNew();
                     File.Replace(path+".tmp",path,null);
                     Wait(()=>source.Error.Length==0 && !ReferenceEquals(source.Data,previous));
                     Require(elapsed.ElapsedMilliseconds<2000,"restore after replace");
-                    Console.WriteLine("OK  Settings, invalid data retention, file replacement refresh in "+elapsed.ElapsedMilliseconds+" ms");
-                    DesktopTests.TestWorkbookSave(source,path);
+                    Console.WriteLine("OK  Two workbook selections, retained snapshots and replacement refresh in "+elapsed.ElapsedMilliseconds+" ms");
+                    File.WriteAllText(personal,"partial save");
+                    Wait(()=>source.Error.Contains("个人节点"));
+                    var lastTeam=source.Team.Data;
+                    File.Copy(Preferences.Template(WorkbookKind.Team),path+".tmp");
+                    File.Replace(path+".tmp",path,null);
+                    Wait(()=>source.Team.Data!=lastTeam);
+                    Require(source.Error.Contains("个人节点") && source.Data.Versions.Count==1,"team reload during personal error");
+                    File.Copy(Preferences.Template(WorkbookKind.Personal),personal+".tmp");
+                    File.Replace(personal+".tmp",personal,null);
+                    Wait(()=>source.Error=="");
+                    DesktopTests.TestWorkbookSave(source,personal);
                 }
             } finally {
+                File.Delete(personal); File.Delete(personal+".tmp");
                 File.Delete(path); File.Delete(path+".tmp"); File.Delete(config); File.Delete(config+".new"); Directory.Delete(temp);
             }
         }
@@ -137,7 +168,7 @@ namespace ProjectCalendar.Tests
             var prefs=new Preferences();
             using (var ctl=new Controller(prefs))
             {
-                ctl.Store.Observe(prefs.Workbook);
+                ctl.Store.Observe(prefs);
                 Wait(()=>ctl.Store.LastRead!=null);
                 var surface=Widget.Build(model,Sample,prefs);
                 Render(surface,"desktop");
@@ -164,10 +195,13 @@ namespace ProjectCalendar.Tests
                 Render(popup.Surface,"versions");
                 Require(Labels(popup.Surface).Contains("示例 1.0"),"version");
                 // Keep the build machine's path out of published settings previews.
-                prefs.CustomPath=Path.Combine("示例",Path.GetFileName(Preferences.TemplatePath));
+                prefs.TeamPath=@"项目工作副本\团队排期.xlsx";
+                prefs.PersonalPath=@"本机文档\个人节点.xlsx";
                 popup.Navigate(CalendarPopup.Page.Settings);
                 Render(popup.Surface,"settings");
-                prefs.CustomPath=null;
+                Require(Labels(popup.Surface).Contains("选择团队排期表") && Labels(popup.Surface).Contains("选择个人节点表"),
+                    "separate workbook pickers");
+                prefs.TeamPath=prefs.PersonalPath=null;
                 var more=model.Versions.Concat(new[]{new ProjectVersion("示例 1.1",Sample,Sample.AddDays(10),
                     Enumerable.Empty<Milestone>())}).ToList();
                 var two=new Schedule(more,model.Milestones.ToList(),new Dictionary<DateTime,DayInfo>());

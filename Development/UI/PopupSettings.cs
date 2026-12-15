@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using ProjectCalendar.Core;
 using static ProjectCalendar.UI.Design;
 
 namespace ProjectCalendar.UI
@@ -34,11 +35,37 @@ namespace ProjectCalendar.UI
             slider.KeyUp+=(s,e)=>app.Save();
             return Column(Pair(Text(title,13.5),percentage,28),slider.Space(0,4)).Space(6,4,6,4);
         }
+        private UIElement WorkbookSettings(WorkbookKind kind)
+        {
+            var source=app.Store.Source(kind);
+            var name=Preferences.Title(kind);
+            var path=app.Prefs.Workbook(kind);
+            var failed=source.Error!="";
+            var state=Text(failed ? "读取失败" : source.LastRead?.ToString("HH:mm:ss 已读取")??"等待读取",
+                11.5,failed ? Amber : Muted);
+            var heading=Pair(Text(name,14.5),state,25);
+            var hint=Text(kind==WorkbookKind.Team ? "版本排期、休假调班  ·  可选 SVN 工作副本" :
+                "其他节点、待办和日期底色  ·  建议保存在本机",12,Muted);
+            var location=Text(path,12,Soft);
+            location.TextWrapping=TextWrapping.Wrap;
+            location.ToolTip=path;
+            var links=Row(LabelButton("选择"+name+"表",()=>app.ChooseWorkbook(kind),Aqua),
+                LabelButton("打开"+name,()=>app.OpenWorkbook(kind)),
+                LabelButton("打开文件夹",()=>app.OpenFolder(kind)));
+            var group=Column(heading,hint.Space(0,2),location.Space(0,6));
+            if(failed)
+            {
+                var issue=Text(source.Error,12,Amber);
+                issue.TextWrapping=TextWrapping.Wrap;
+                group.Children.Add(issue.Space(0,4));
+            }
+            group.Children.Add(links.Space(-10,2));
+            return group.Space(6,6,6,5);
+        }
+
         private Grid Settings()
         {
             var p=app.Prefs;
-            var path=Text(p.Workbook,13,Soft);
-            path.TextWrapping=TextWrapping.Wrap;
             var themes=new UniformGrid { Columns=3,Rows=1 };
             foreach(CalendarStyle style in Enum.GetValues(typeof(CalendarStyle)))
             {
@@ -51,8 +78,11 @@ namespace ProjectCalendar.UI
                 themes.Children.Add(new Border { Child=select, BorderBrush=Paint(picked ? Aqua : Line),
                     BorderThickness=new Thickness(0,0,0,picked ? 2 : 1) });
             }
-            var file=LabelButton("选择排期表",app.ChooseWorkbook,Aqua);
             var body=Column(
+                WorkbookSettings(WorkbookKind.Team),
+                Rule(),
+                WorkbookSettings(WorkbookKind.Personal),
+                Rule().Space(0,0,0,5),
                 Switch("显示桌面日历",p.ShowDesktop,()=>app.Display(!p.ShowDesktop)),
                 Switch("开机自动启动",Preferences.AutoStart,app.ToggleStartup),
                 Rule().Space(0,9,0,12),
@@ -65,10 +95,7 @@ namespace ProjectCalendar.UI
                 Text("长按右上角十字拖动位置，拖动边缘等比缩放。",12,Muted).Space(6,9),
                 LabelButton("恢复默认位置和外观",app.Reset,Aqua).Space(0,8),
                 Rule().Space(0,21,0,14),
-                Text("当前排期表",14).Space(6),
-                path.Space(6,7,6,12),
-                Row(file,LabelButton("打开所在文件夹",app.OpenFolder).Space(5)).Space(6),
-                Text("内置 2026、2027 年中国大陆放假调休安排。",12,Muted).Space(6,18),
+                Text("内置 2026、2027 年中国大陆放假调休安排。",12,Muted).Space(6,4),
                 Text("其他年份暂按双休计算，Excel 中的安排优先。",12,Muted).Space(6,4),
                 Rule().Space(0,15,0,10),
                 Text("本周工作节点",14).Space(6),
@@ -77,12 +104,6 @@ namespace ProjectCalendar.UI
                 Text("日期底色",14).Space(6,14),
                 Text("在「其他节点」填日期和底色即可单独标色。",12,Soft).Space(6,5),
                 Text("留空时按节点类型配色，选「无底色」可取消。",12,Muted).Space(6,4));
-            if(error.Length>0)
-            {
-                var issue=Text(error,13,Amber);
-                issue.TextWrapping=TextWrapping.Wrap;
-                body.Children.Add(issue.Space(6,10));
-            }
             return PageLayout(PageTitle("设置"),body,Footer());
         }
     }

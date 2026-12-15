@@ -27,19 +27,19 @@ try {
     foreach ($dir in 'Release','Packages','Preview') {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
     }
-    $workbook = '项目日历.xlsx'
+    $workbooks = @('团队排期.xlsx','个人节点.xlsx')
     $bundle = @{
         '项目日历.exe' = 'Development\bin\Release\项目日历.exe'
         'DocumentFormat.OpenXml.dll' = 'Development\bin\Release\DocumentFormat.OpenXml.dll'
         '使用说明.txt' = 'Development\使用说明.txt'
         'OpenXml-LICENSE.txt' = 'Development\OpenXml-LICENSE.txt'
-        '项目日历.xlsx' = 'Development\Template\项目日历.xlsx'
     }
-    # The live workbook is user data. Never read it into either archive.
+    foreach ($book in $workbooks) { $bundle[$book] = "Development\Template\$book" }
+    # The live workbooks are user data. Never read them into either archive.
     $updates = foreach ($file in $bundle.Keys) {
         $live = Join-Path 'Release' $file
         if (Test-Path -LiteralPath $live) {
-            if ($file -eq $workbook) { continue }
+            if ($file -in $workbooks) { continue }
             if ((Get-FileHash -LiteralPath $live).Hash -eq (Get-FileHash -LiteralPath $bundle[$file]).Hash) { continue }
         }
         $file
@@ -52,7 +52,7 @@ try {
     }
     foreach ($file in $updates) {
         $destination = Join-Path $root "Release\$file"
-        [IO.File]::Copy((Get-Item -LiteralPath $bundle[$file]).FullName, $destination, ($file -ne $workbook))
+        [IO.File]::Copy((Get-Item -LiteralPath $bundle[$file]).FullName, $destination, ($file -notin $workbooks))
     }
     Write-CalendarArchive '项目日历-Windows' $bundle
 
@@ -65,7 +65,8 @@ try {
         'Development\ProjectCalendar.csproj','Development\App\*.cs','Development\App\app.manifest',
         'Development\Assets\Calendar.ico','Development\Build\*.ps1','Development\Core\*.cs',
         'Development\Native\*.cs','Development\Native\_Checks\*.cs','Development\Native\_Checks\Run.ps1',
-        'Development\Template\build.py','Development\Template\workbook.mjs','Development\Template\项目日历.xlsx',
+        'Development\Template\build.py','Development\Template\workbook.mjs',
+        'Development\Template\团队排期.xlsx','Development\Template\个人节点.xlsx',
         'Development\Tests\*.cs','Development\UI\*.cs','Development\UI\Chrome.xaml'
     )
     foreach ($item in Get-ChildItem -Path $paths -File -Force) {

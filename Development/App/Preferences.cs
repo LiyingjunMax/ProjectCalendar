@@ -2,6 +2,7 @@
 using System.IO;
 using System.Xml.Serialization;
 using Microsoft.Win32;
+using ProjectCalendar.Core;
 
 namespace ProjectCalendar
 {
@@ -19,9 +20,32 @@ namespace ProjectCalendar
         public int? Left { get; set; }
         public int? Top { get; set; }
         public bool ShowDesktop { get; set; }=true;
-        public string CustomPath { get; set; }
-        public static string TemplatePath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"项目日历.xlsx");
-        [XmlIgnore] public string Workbook => string.IsNullOrEmpty(CustomPath) ? TemplatePath : CustomPath;
+        public string TeamPath { get; set; }
+        public string PersonalPath { get; set; }
+        internal static string Title(WorkbookKind kind) => kind==WorkbookKind.Team ? "团队排期" : "个人节点";
+        internal static string Template(WorkbookKind kind) =>
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Title(kind)+".xlsx");
+        internal string Workbook(WorkbookKind kind) =>
+            (kind==WorkbookKind.Team ? TeamPath : PersonalPath) ?? Template(kind);
+
+        private static bool ValidPath(string path) => !string.IsNullOrWhiteSpace(path) &&
+            path.IndexOfAny(Path.GetInvalidPathChars())<0 && Path.IsPathRooted(path) &&
+            string.Equals(Path.GetExtension(path),".xlsx",StringComparison.OrdinalIgnoreCase) &&
+            !Path.GetFileName(path).StartsWith("~$",StringComparison.Ordinal);
+
+        internal async System.Threading.Tasks.Task SelectWorkbook(WorkbookKind kind,string path)
+        {
+            if(!ValidPath(path)) throw new InvalidDataException("请选择已保存的 .xlsx 工作簿。");
+            path=Path.GetFullPath(path);
+            var other=kind==WorkbookKind.Team ? WorkbookKind.Personal : WorkbookKind.Team;
+            if(string.Equals(path,Path.GetFullPath(Workbook(other)),StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("团队排期和个人节点需要使用不同的文件。");
+            // An invalid or swapped file must never replace the working selection.
+            await System.Threading.Tasks.Task.Run(()=>ExcelScheduleReader.Load(path,kind));
+            string value=string.Equals(path,Template(kind),StringComparison.OrdinalIgnoreCase) ? null : path;
+            if(kind==WorkbookKind.Team) TeamPath=value;
+            else PersonalPath=value;
+        }
         private const string AutoKey=@"Software\Microsoft\Windows\CurrentVersion\Run", AutoName="ProjectCalendar";
         private static readonly string ConfigFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ProjectCalendar","settings.xml");
 
@@ -37,9 +61,8 @@ namespace ProjectCalendar
                     if(!(p.Scale>=0.70 && p.Scale<=1.5)) p.Scale=1;
                     // 0.82 was the solid-panel default and was not a slider step.
                     if(!(p.Glass>=0 && p.Glass<=1) || p.Glass==0.82) p.Glass=DefaultGlass;
-                    if(!string.IsNullOrWhiteSpace(p.CustomPath) &&
-                        (!Path.IsPathRooted(p.CustomPath) || !p.CustomPath.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)))
-                        p.CustomPath=null;
+                    if(!ValidPath(p.TeamPath)) p.TeamPath=null;
+                    if(!ValidPath(p.PersonalPath)) p.PersonalPath=null;
                     return p;
                 }
             }

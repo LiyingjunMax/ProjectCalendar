@@ -6,9 +6,46 @@ using ProjectCalendar.Core;
 
 namespace ProjectCalendar
 {
-    // The dispatcher is the sole writer. A stale worker cannot publish over a newer save.
+    // Publish a new combined view only when one of the two good snapshots changes.
     internal sealed class ScheduleStore : IDisposable
     {
+        internal readonly WorkbookSource Team=new WorkbookSource(WorkbookKind.Team);
+        internal readonly WorkbookSource Personal=new WorkbookSource(WorkbookKind.Personal);
+        public Schedule Data { get; private set; }=Schedule.Empty;
+        private Schedule team=Schedule.Empty,personal=Schedule.Empty;
+        public string Error => (Team.Error+"\n"+Personal.Error).Trim();
+        public DateTime? LastRead => !Team.LastRead.HasValue || !Personal.LastRead.HasValue ? null :
+            Team.LastRead>Personal.LastRead ? Team.LastRead : Personal.LastRead;
+        public event Action Changed;
+        internal ScheduleStore()
+        {
+            Team.Changed+=Combine;
+            Personal.Changed+=Combine;
+        }
+        internal WorkbookSource Source(WorkbookKind kind) => kind==WorkbookKind.Team ? Team : Personal;
+        internal void Observe(Preferences prefs)
+        {
+            Team.Observe(prefs.Workbook(WorkbookKind.Team));
+            Personal.Observe(prefs.Workbook(WorkbookKind.Personal));
+        }
+        internal void Refresh() { Team.Refresh(); Personal.Refresh(); }
+        private void Combine()
+        {
+            if(Team.Data!=team || Personal.Data!=personal)
+            {
+                team=Team.Data;
+                personal=Personal.Data;
+                Data=Schedule.Merge(team,personal);
+            }
+            Changed?.Invoke();
+        }
+        public void Dispose() { Team.Dispose(); Personal.Dispose(); }
+    }
+
+    // Each workbook has an independent watcher, retry budget and revision number.
+    internal sealed class WorkbookSource : IDisposable
+    {
+        private readonly WorkbookKind kind;
         public Schedule Data { get; private set; }=Schedule.Empty;
         public string Error { get; private set; }="";
         public DateTime? LastRead { get; private set; }
@@ -24,8 +61,9 @@ namespace ProjectCalendar
         private bool disposed;
         private int retry;
 
-        internal ScheduleStore()
+        internal WorkbookSource(WorkbookKind kind)
         {
+            this.kind=kind;
             settle.Tick+=(s,e)=>{ settle.Stop(); Refresh(); };
             poll.Tick+=(s,e)=>{
                 long now=Stamp();
@@ -80,7 +118,7 @@ namespace ProjectCalendar
             {
                 try
                 {
-                    var updated=await Task.Run(()=>ExcelScheduleReader.Load(path));
+                    var updated=await Task.Run(()=>ExcelScheduleReader.Load(path,kind));
                     if(disposed || tag!=revision) return;
                     Data=updated;
                     LastLoadedPath=path;
@@ -97,7 +135,7 @@ namespace ProjectCalendar
                         if(disposed || tag!=revision) return;
                         continue;
                     }
-                    Error=Describe(e);
+                    Error=Preferences.Title(kind)+" · "+Describe(e);
                     if(!(e is InvalidDataException)) retry=6;
                 }
             }

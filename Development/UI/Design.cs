@@ -162,8 +162,10 @@ namespace ProjectCalendar.UI
 
         internal static Button TodayButton(Action returnToToday,DesktopInk ink=null)
         {
-            var label=ink?.Type("回到今天",12.5,ink.Accent)??Text("回到今天",13,Aqua);
-            var button=ActionButton(label,"回到今天",returnToToday,31,72);
+            var face=Box(Text("回到今天",12.5,"#203341",true),"#FFFFFF",4,10,4);
+            face.BorderBrush=Paint("#25000000");
+            face.BorderThickness=new Thickness(.7);
+            var button=ActionButton(face,"回到今天",returnToToday,31,76);
             button.Focusable=ink==null;
             return button;
         }

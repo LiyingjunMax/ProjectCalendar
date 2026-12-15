@@ -9,6 +9,8 @@ using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ProjectCalendar.Core
 {
+    public enum WorkbookKind { Team, Personal }
+
     public sealed class ExcelScheduleReader
     {
         private readonly WorkbookPart workbook;
@@ -22,7 +24,17 @@ namespace ProjectCalendar.Core
             { "美术截止", "美术" }, { "切分支", "分支" }, { "开灰度", "灰度" }, { "正式上线", "正式" }
         };
 
-        public static Schedule Load(string path)
+        // The original three-sheet file is only used for migration and compatibility.
+        public static Schedule Load(string path) => ReadFile(path, null);
+
+        public static Schedule Load(string path, WorkbookKind kind)
+        {
+            if (kind != WorkbookKind.Team && kind != WorkbookKind.Personal)
+                throw new ArgumentOutOfRangeException(nameof(kind), "请选择团队排期或个人节点。");
+            return ReadFile(path, kind);
+        }
+
+        private static Schedule ReadFile(string path, WorkbookKind? kind)
         {
             // Take a short-lived snapshot. Excel can save by renaming a new file over the old one.
             using (var snapshot = new MemoryStream())
@@ -34,7 +46,12 @@ namespace ProjectCalendar.Core
                 try
                 {
                     using (var document = SpreadsheetDocument.Open(snapshot, false))
-                        return new ExcelScheduleReader(document.WorkbookPart).Read();
+                    {
+                        var reader = new ExcelScheduleReader(document.WorkbookPart, kind);
+                        if (kind == WorkbookKind.Team) return reader.ReadTeam();
+                        if (kind == WorkbookKind.Personal) return reader.ReadPersonal();
+                        return Schedule.Merge(reader.ReadTeam(), reader.ReadPersonal());
+                    }
                 }
                 catch (InvalidDataException) { throw; }
                 catch (Exception e) when (e is OpenXmlPackageException || e is FileFormatException ||
@@ -45,24 +62,44 @@ namespace ProjectCalendar.Core
             }
         }
 
-        private ExcelScheduleReader(WorkbookPart part)
+        private ExcelScheduleReader(WorkbookPart part, WorkbookKind? kind)
         {
             if (part?.Workbook?.Sheets == null)
                 throw new InvalidDataException("排期表中找不到工作表。");
             workbook = part;
+            if (kind.HasValue) CheckSheets(kind.Value);
             date1904 = part.Workbook.WorkbookProperties?.Date1904?.Value ?? false;
             sharedStrings = part.SharedStringTablePart?.SharedStringTable?
                 .Elements<SharedStringItem>().Select(RichText).ToArray() ?? Array.Empty<string>();
         }
 
-        private Schedule Read()
+        private void CheckSheets(WorkbookKind kind)
         {
-            var versions = new List<ProjectVersion>();
-            var milestones = new List<Milestone>();
-            var overrides = new Dictionary<DateTime, DayInfo>();
-            var backgrounds = new Dictionary<DateTime, string>();
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Hidden tabs count too. Check the complete set before reading any cells
+            // so a misplaced personal worksheet cannot be mistaken for a team file.
+            var names = workbook.Workbook.Sheets.Elements<Sheet>().Select(s => s.Name?.Value?.Trim()).ToList();
+            bool hasTeam = names.Contains("版本排期") || names.Contains("休假调班");
+            bool hasPersonal = names.Contains("其他节点");
+            if (hasTeam && hasPersonal)
+                throw new InvalidDataException("工作簿混合了团队排期和个人节点。请将「版本排期」「休假调班」放在团队排期表，将「其他节点」单独放在个人节点表。");
+            if (kind == WorkbookKind.Team && hasPersonal)
+                throw new InvalidDataException("选到了个人节点表「其他节点」。请选择含「版本排期」和「休假调班」的团队排期表。");
+            if (kind == WorkbookKind.Personal && hasTeam)
+                throw new InvalidDataException("选到了团队排期表。请选择含「其他节点」的个人节点表。");
 
+            string[] required = kind == WorkbookKind.Team ? new[] { "版本排期", "休假调班" } : new[] { "其他节点" };
+            var missing = required.Where(name => !names.Contains(name)).ToList();
+            if (missing.Count > 0)
+                throw new InvalidDataException("缺少工作表「" + string.Join("」「", missing) + "」，请核对工作表名称。");
+            foreach (var name in required)
+                if (names.Count(n => n == name) > 1)
+                    throw new InvalidDataException("工作表「" + name + "」重复，请只保留一个同名工作表。");
+        }
+
+        private Schedule ReadPersonal()
+        {
+            var milestones = new List<Milestone>();
+            var backgrounds = new Dictionary<DateTime, string>();
             foreach (var row in Rows("其他节点", "日期", "节点名称", "所属版本", "负责人", "备注"))
             {
                 var date = row.Date("日期");
@@ -79,8 +116,15 @@ namespace ProjectCalendar.Core
                 milestones.Add(new Milestone(date, row.Required("节点名称"),
                     MilestoneKind.Custom, row["所属版本"], row["负责人"], row["备注"]));
             }
-            var custom = milestones.ToLookup(m => m.VersionName, StringComparer.OrdinalIgnoreCase);
+            return new Schedule(new List<ProjectVersion>(), milestones, new Dictionary<DateTime, DayInfo>(), backgrounds);
+        }
 
+        private Schedule ReadTeam()
+        {
+            var versions = new List<ProjectVersion>();
+            var milestones = new List<Milestone>();
+            var overrides = new Dictionary<DateTime, DayInfo>();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in Rows("版本排期", "版本名称", "开始日期", "美术", "分支", "灰度", "正式"))
             {
                 string name = row.Required("版本名称");
@@ -100,7 +144,7 @@ namespace ProjectCalendar.Core
                 AddStage("灰度", MilestoneKind.Preview);
                 stages.Add(new Milestone(release, "正式", MilestoneKind.Release, name));
                 milestones.AddRange(stages);
-                versions.Add(new ProjectVersion(name, start, release, stages.Concat(custom[name])));
+                versions.Add(new ProjectVersion(name, start, release, stages));
             }
 
             foreach (var row in Rows("休假调班", "日期", "类型", "名称"))
@@ -111,12 +155,12 @@ namespace ProjectCalendar.Core
                 if (type != "上班" && type != "休息") throw row.Error("类型请填写「上班」或「休息」。");
                 overrides.Add(date, new DayInfo(type == "上班", row["名称"], isOverride: true));
             }
-            return new Schedule(versions, milestones, overrides, backgrounds);
+            return new Schedule(versions, milestones, overrides);
         }
 
         private IEnumerable<Record> Rows(string sheetName, params string[] fields)
         {
-            var sheet = workbook.Workbook.Sheets.Elements<Sheet>().FirstOrDefault(s => s.Name?.Value == sheetName);
+            var sheet = workbook.Workbook.Sheets.Elements<Sheet>().FirstOrDefault(s => s.Name?.Value?.Trim() == sheetName);
             if (sheet?.Id == null || !workbook.TryGetPartById(sheet.Id.Value, out var part)
                 || !(part is WorksheetPart worksheet))
                 throw new InvalidDataException("排期表缺少工作表「" + sheetName + "」。");

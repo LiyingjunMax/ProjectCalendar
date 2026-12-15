@@ -4,6 +4,8 @@
 
 工程文件为 [ProjectCalendar.csproj](ProjectCalendar.csproj)，使用 C# 7.3、WPF 和 .NET Framework 4.8。以下 PowerShell 命令均从**仓库根目录**运行，根目录下应能看到 `build.ps1` 和 `Development`。
 
+`main` 分支保存源码和模板，`release` 分支保存 Windows 运行文件。要复现 2.3.0 正式版，请使用 [v2.3.0 标签对应的源码](https://github.com/LiyingjunMax/ProjectCalendar/tree/v2.3.0)。
+
 ## 获取与构建
 
 准备 Windows 10 22H2 或更高版本、Windows PowerShell 5.1 或 PowerShell 7、Visual Studio 2022 或 Build Tools。安装 .NET 桌面开发工具，确认具备 MSBuild、Roslyn C# 编译器和 .NET Framework 4.8 Targeting Pack。
@@ -14,7 +16,7 @@ Set-Location -LiteralPath .\ProjectCalendar
 .\build.ps1 -Package
 ```
 
-用源码 ZIP 时，解压后在含有 `build.ps1` 的目录执行最后一行。打包成功后，双击 `Release\项目日历.exe`。已有日历运行时，再次启动会唤出已有实例。测试另一份程序前，请先从托盘退出当前实例。
+已有本地源码时，在含有 `build.ps1` 的目录执行最后一行即可。打包成功后，双击 `Release\项目日历.exe`。已有日历运行时，再次启动会唤出已有实例。测试另一份程序前，请先从托盘退出当前实例，并在设置中确认当前选择的文件，避免操作真实排期。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -33,38 +35,51 @@ Set-Location -LiteralPath .\ProjectCalendar
 | [Core](Core/) | 解析 Excel、版本与节点选择、工作日、农历和节气 |
 | [UI](UI/) | 桌面组件、月历、日期底色、待办、托盘弹窗和设置 |
 | [Native](Native/) | Win32 窗口层级、交互区域、多显示器定位和 DPI 适配 |
-| [Template](Template/) | 示例工作簿和重建脚本 |
+| [Template](Template/) | 团队排期、个人节点两份示例工作簿及重建脚本 |
 | [Tests](Tests/) | 测试入口、样例数据、界面交互及渲染检查 |
 | [Build](Build/) · [Assets](Assets/) | 发布脚本、多尺寸图标及其生成工具 |
 
-[ScheduleStore](App/ScheduleStore.cs) 监控文件变化，并用定时检查处理替换保存。后台读取的最新有效快照交给桌面和托盘共用。读取失败时保留上次成功的快照。
+## 两份工作簿如何协作
 
-[WeeklyTodos](App/WeeklyTodos.cs) 根据排期表路径、节点日期、名称、所属版本、负责人、备注和重复次序识别事项。单独修改日期底色会保留勾选状态。测试请使用临时副本，避免碰到个人工作簿和本机状态文件。
+| 工作簿 | 允许的业务工作表 | 提供的数据 |
+| --- | --- | --- |
+| [团队排期.xlsx](Template/团队排期.xlsx) | 版本排期、休假调班 | 版本起止日期、四个发布节点、出勤调整 |
+| [个人节点.xlsx](Template/个人节点.xlsx) | 其他节点 | 个人事项、所属版本、日期底色 |
+
+[Preferences](App/Preferences.cs) 分别保存两条路径，默认指向程序目录。选择文件时先按角色校验工作簿，成功后才更换路径。两项不能使用同一文件，也不能将旧版三页合表选作任何一项。迁移方法见[旧表迁移](../README.md#旧表迁移)。
+
+[ScheduleStore](App/ScheduleStore.cs) 独立跟踪两份文件的变化，并用定时检查处理替换保存。一份文件读取失败时，保留它在本次运行中的最近有效快照，另一份照常更新。团队使用 SVN 时只需选择本地工作副本中的团队表。日历不执行检出、更新、提交等操作，构建和运行均不依赖 SVN 客户端。
+
+[Schedule.Merge](Core/Schedule.cs) 用团队表的版本、出勤规则和个人表的事项、底色重建视图。个人事项的「所属版本」按名称与团队版本匹配，不使用 Excel 跨工作簿链接。匹配失败的事项仍按日期展示。合并结果仅在内存中使用。
+
+[WeeklyTodos](App/WeeklyTodos.cs) 根据个人表路径、节点日期、名称、所属版本、负责人、备注和重复次序识别事项。单独修改日期底色或切换团队表路径会保留勾选。测试请使用临时副本，避免碰到个人工作簿和本机状态文件。
 
 ## 验证
 
 - `-Test` 使用临时文件模拟保存、损坏、恢复和文件替换。WPF 渲染图输出到 `Development\bin\Test\preview`。修改布局后检查缩放边界、浅色壁纸、日期圈选和待办翻页。
+- 验收双表时，在临时目录交换选择团队表和个人表，再尝试旧合表，确认失败后路径不变。让一份文件暂时无法读取，修改另一份，检查其数据能更新。恢复异常文件后，确认两个视图重新显示最新内容。改变团队表路径时核对个人待办的勾选。
+- 检查单色日历托盘图标、右键菜单和弹窗底部的两个打开入口。设置顶部两项应能分别选择文件、打开工作簿、打开文件夹。桌面与托盘月历在浏览其他日期或月份时显示白底「回到今天」，返回后按钮隐藏。
 - 原生检查需要已登录的 Windows 图形桌面，独立于 `-Test` 和 `-Package`。运行时会短暂创建测试窗口。传入 `-Clear` 可测透明背景，`-Glass` 可测磨砂。两种光学测试都要求主屏缩放为 100%，磨砂测试还需 Windows 10 开启透明效果。
 - 更新假期时，在 [WorkCalendar.cs](Core/WorkCalendar.cs) 补充放假、调休和年份范围，并核对 [CoreTests.cs](Tests/CoreTests.cs) 的跨年、补班与公司覆盖用例。工作日区间包含起日，截止日不计。同步修改模板提示、首页与使用说明中的覆盖年份及数据来源。
 
 ## 维护模板
 
-构建和测试直接读取[示例工作簿](Template/项目日历.xlsx)，无需安装 Excel、Python 或 Node.js。请保留第 5 行表头和三张工作表。变更列名时一并检查 [ExcelScheduleReader.cs](Core/ExcelScheduleReader.cs)、示例、测试断言和使用说明。
+构建和测试直接读取两份示例工作簿，无需安装 Excel、Python 或 Node.js。保留各工作表的第 5 行表头，从第 6 行写入示例值。团队表仅保留两页，个人表仅保留一页。变更列名时一并检查 [ExcelScheduleReader.cs](Core/ExcelScheduleReader.cs)、示例、测试断言和使用说明。
 
-仅在需要从脚本重建模板时使用 [workbook.mjs](Template/workbook.mjs) 与 [build.py](Template/build.py)。生成器依赖配套的 Python、Node.js、`@oai/artifact-tool` 和电子表格校验工具。可通过 `CODEX_SPREADSHEET_TOOLS` 指定 `container_tools` 目录。使用该环境的 Python 从仓库根目录执行 `python .\Development\Template\build.py`，该命令会覆盖仓库内的示例工作簿。示例仅使用虚构数据。
+仅在需要从脚本重建模板时使用 [workbook.mjs](Template/workbook.mjs) 与 [build.py](Template/build.py)。生成器依赖配套的 Python、Node.js、`@oai/artifact-tool` 和电子表格校验工具。可通过 `CODEX_SPREADSHEET_TOOLS` 指定 `container_tools` 目录。使用该环境的 Python 从仓库根目录执行 `python .\Development\Template\build.py`，该命令会覆盖仓库内的两份示例工作簿。示例仅使用虚构数据。
 
 ## 制作发布包
 
 1. 核对 [程序集版本](App/AssemblyInfo.cs)、[使用说明](使用说明.txt) 和[更新日志](../CHANGELOG.md)。若界面变化，从通过测试的样例图中选择预览，人工检查后更新 [docs/images](../docs/images/)。
 2. 如果本机 `Release` 的程序或 DLL 需要替换，先从托盘退出。运行 `.\build.ps1 -Package`，再独立运行原生检查。
-3. 核对下表中的产物。在空目录解压 Windows 包，验证首次启动、打开示例表、保存刷新、日期跳转和勾选待办。在另一空目录解压源码包，运行 `.\build.ps1 -Test` 确认可以独立构建。
-4. 提交前检查 `git status --short` 和 `git diff --cached --stat`。确认仅包含源码、公开示例及文档素材。发布 GitHub Release 时从 `Packages` 选择附件，避免直接打包个人运行目录。
+3. 核对下表中的产物。确认 Windows 包内仅有两份公开模板，且团队表不含个人页。在空目录解压并验证首次启动、两表独立刷新、日期跳转和勾选待办。在另一空目录解压源码包，运行 `.\build.ps1 -Test` 确认可以独立构建。
+4. 本地打包不会推送或发布。验收通过后，提交前检查 `git status --short` 和 `git diff --cached --stat`。确认仅包含源码、公开示例及文档素材。正式发布时从 `Packages` 选择附件，避免直接打包个人运行目录。
 
 | 生成位置 | 内容 |
 | --- | --- |
-| `Release` | 本机运行目录。首次生成时复制示例表，后续保留已有排期表 |
-| `Packages\项目日历-Windows.zip` | 程序、Open XML DLL、示例工作簿、使用说明和第三方许可 |
-| `Packages\项目日历-源代码.zip` | 可独立构建的工程、测试、示例、根脚本与文档 |
+| `Release` | 本机运行目录。按文件补齐缺少的模板，保留已存在的工作簿 |
+| `Packages\项目日历-Windows.zip` | 程序、Open XML DLL、两份示例工作簿、使用说明和第三方许可 |
+| `Packages\项目日历-源代码.zip` | 可独立构建的工程、测试、两份示例、根脚本与文档 |
 | `Preview` | 供本机查看的测试预览图 |
 
 [发布脚本](Build/Publish.ps1) 用单独的文件清单生成两份 ZIP。新增目录、脚本或文档资源时，同步检查源码包的收录范围。两个压缩包都从 `Development\Template` 取示例表。请勿将个人排期、备份、设置或待办记录加入版本库。

@@ -28,12 +28,14 @@ namespace ProjectCalendar.Tests
                 TestHolidayPeriods(path);
                 TestBackgrounds(path);
                 TestErrors(path);
+                TestSplitWorkbooks(path);
+                TestSplitErrors(path);
             }
             finally
             {
                 File.Delete(path);
             }
-            Console.WriteLine("OK  Core calendar, Excel, validation, festivals and holiday periods");
+            Console.WriteLine("OK  Core calendar, legacy and split Excel, merge, validation, festivals and holiday periods");
         }
 
         private static void TestCalendar()
@@ -283,6 +285,111 @@ namespace ProjectCalendar.Tests
             InvalidBackground("日期", null, null, null, null, null, "青色");
         }
 
+        private static void TestSplitWorkbooks(string path)
+        {
+            // Reuse the same temporary filename. The role comes from the workbook
+            // structure, and the prior snapshot must not change when the file does.
+            Fixture(path, (versions, tasks, days) =>
+            {
+                versions.ReplaceChild(Input(5, "版本名称", "开始日期", "美术截止", "切分支", "开灰度", "正式上线"),
+                    versions.GetFirstChild<Row>());
+                versions.Append(Input(6, "Demo", "2027-01-04", "2027-01-08", "2027-01-13", "2027-01-18", "2027-01-22"));
+                days.Append(Input(6, "2027-01-06", "休息", "团队假期"));
+                days.Append(Input(7, "2027-01-09", "上班"));
+            }, kind: WorkbookKind.Team);
+            var team = ExcelScheduleReader.Load(path, WorkbookKind.Team);
+            Check(team.Versions.Single().Milestones.Count == 4 && team.Milestones.Count == 4, "团队版本四阶段");
+
+            Fixture(path, (versions, tasks, days) =>
+            {
+                tasks.Append(Input(6, "2027-01-05", "文档校对", "demo", "设计组", "上午", "绿色"));
+                tasks.Append(Input(7, "2027-01-07", null, null, null, null, "#ab01cd"));
+                tasks.Append(Input(8, "2027-01-08", "评审", "尚未建档", null, null, "无底色"));
+                tasks.Append(Input(9, "2027-01-08", "评审"));
+            }, kind: WorkbookKind.Personal);
+            var personal = ExcelScheduleReader.Load(path, WorkbookKind.Personal);
+            Check(personal.Versions.Count == 0 && personal.Milestones.Count == 3, "个人节点可独立读取");
+            var merged = Schedule.Merge(team, personal);
+            var start = new DateTime(2027, 1, 4);
+            var art = new DateTime(2027, 1, 8);
+            var version = merged.Current(start);
+            Check(merged.Milestones.Count == 7 && merged.On(art).Count == 3 &&
+                merged.On(art).Any(m => m.VersionName == "尚未建档"), "保留未关联及同日的个人节点");
+            Check(version.Milestones.Count == 5 && version.Milestones.First().Owner == "设计组" &&
+                version.Milestones.First().Note == "上午" && merged.Next(start, version).Title == "文档校对",
+                "合并时忽略版本名大小写，展示关联节点");
+            Check(version.NextStage(start).Date == art && version.NextStage(start).Kind == MilestoneKind.Art,
+                "关联事项不替代版本倒计时");
+            Check(merged.NextHoliday(start).Name == "团队假期" && merged.Workdays(start, art) == 3 &&
+                merged.Day(art.AddDays(1)).IsWorkday && personal.Workdays(start, art) == 4,
+                "工作日与假期只取团队表");
+            Check(merged.Background(start.AddDays(1)) == "绿色" && merged.Background(art) == "无底色" &&
+                merged.Background(art.AddDays(-1)) == "#AB01CD" && merged.On(art.AddDays(-1)).Count == 0,
+                "个人底色可单独设置或覆盖团队节点");
+
+            var teamOnly = Schedule.Merge(merged, Schedule.Empty);
+            var personalOnly = Schedule.Merge(Schedule.Empty, merged);
+            Check(teamOnly.Versions.Single().Milestones.Count == 4 && teamOnly.Milestones.Count == 4 &&
+                teamOnly.Background(art) == "" && teamOnly.Workdays(start, art) == 3, "移除个人文件后清除旧关联和底色");
+            Check(personalOnly.Versions.Count == 0 && personalOnly.Milestones.Count == 3 &&
+                personalOnly.Background(art) == "无底色" && personalOnly.Workdays(start, art) == 4, "移除团队文件后保留个人内容");
+            var again = Schedule.Merge(merged, personal);
+            Check(again.Milestones.Count == 7 && again.Versions.Single().Milestones.Count == 5 &&
+                team.Versions.Single().Milestones.Count == 4 && merged.Versions.Single().Milestones.Count == 5 &&
+                team.Background(art) == "" && personal.Versions.Count == 0, "重复合并不重复挂接，不修改任何已有快照");
+        }
+
+        private static void TestSplitErrors(string path)
+        {
+            const WorkbookKind team = WorkbookKind.Team, personal = WorkbookKind.Personal;
+            void Reject(WorkbookKind kind, params string[] fragments)
+            {
+                try { ExcelScheduleReader.Load(path, kind); }
+                catch (InvalidDataException e)
+                {
+                    Check(fragments.All(s => e.Message.Contains(s)), "分表错误定位 " + e.Message);
+                    return;
+                }
+                throw new InvalidOperationException("分表未发现错误 " + string.Join(" ", fragments));
+            }
+
+            Fixture(path, (v, t, d) => { }, kind: team);
+            Reject(personal, "团队排期", "其他节点");
+            Fixture(path, (v, t, d) => { }, kind: personal);
+            Reject(team, "个人节点", "版本排期", "休假调班");
+            Check(ExcelScheduleReader.Load(path, personal).Milestones.Count == 0, "空白个人节点表有效");
+            Fixture(path, (v, t, d) => { }, editSheets: sheets =>
+                sheets.Elements<Sheet>().Single(s => s.Name.Value == "其他节点").State = SheetStateValues.Hidden);
+            Reject(team, "混合", "其他节点");
+            Reject(personal, "混合", "版本排期");
+            Fixture(path, (v, t, d) => { }, kind: team,
+                editSheets: sheets => sheets.Elements<Sheet>().Last().Name = "调班");
+            Reject(team, "缺少工作表", "休假调班");
+            Fixture(path, (v, t, d) => { }, kind: personal,
+                editSheets: sheets => sheets.Elements<Sheet>().Single().Name = "个人事项");
+            Reject(personal, "缺少工作表", "其他节点");
+            Fixture(path, (v, t, d) => t.GetFirstChild<Row>().Remove(), kind: personal);
+            Reject(personal, "其他节点", "第 5 行", "表头");
+            Fixture(path, (v, t, d) => v.ReplaceChild(
+                Input(5, "版本名称", "开始日期", "美术", "美术截止", "灰度", "正式"), v.GetFirstChild<Row>()), kind: team);
+            Reject(team, "版本排期", "第 5 行", "美术", "重复");
+            Fixture(path, (v, t, d) => v.Append(Input(6, "Demo", "2027-01-04", null, null, null, "2027-01-22"),
+                Input(7, "demo", "2027-01-05", null, null, null, "2027-01-23")), kind: team);
+            Reject(team, "版本排期", "第 7 行", "版本名称", "重复");
+            Fixture(path, (v, t, d) => v.Append(Input(6, "Demo", "2027-01-04")), kind: team);
+            Reject(team, "版本排期", "第 6 行", "正式");
+            Fixture(path, (v, t, d) => d.Append(Input(9, "2027-01-09", "出差")), kind: team);
+            Reject(team, "休假调班", "第 9 行", "类型");
+            Fixture(path, (v, t, d) => d.Append(Input(6, "2027-01-09", "休息"), Input(8, "2027-01-09", "上班")), kind: team);
+            Reject(team, "休假调班", "第 8 行", "一次");
+            Fixture(path, (v, t, d) => t.Append(Input(6, "2027-02-29", "无效日期")), kind: personal);
+            Reject(personal, "其他节点", "第 6 行", "日期无效");
+            Fixture(path, (v, t, d) => t.Append(Input(7, "2027-01-05", null, "Demo")), kind: personal);
+            Reject(personal, "其他节点", "第 7 行", "节点名称");
+            Fixture(path, (v, t, d) => t.Append(Input(8, "2027-01-05", null, null, null, null, "#XYZ")), kind: personal);
+            Reject(personal, "其他节点", "第 8 行", "日期底色");
+        }
+
         private static Row Input(uint index, params object[] values)
         {
             var row = new Row { RowIndex = index };
@@ -301,7 +408,8 @@ namespace ProjectCalendar.Tests
             return row;
         }
 
-        private static void Fixture(string path, Action<SheetData, SheetData, SheetData> populate, bool date1904 = false)
+        private static void Fixture(string path, Action<SheetData, SheetData, SheetData> populate, bool date1904 = false,
+            WorkbookKind? kind = null, Action<Sheets> editSheets = null)
         {
             using (var file = new FileStream(path, FileMode.Create, FileAccess.ReadWrite,
                 FileShare.ReadWrite | FileShare.Delete))
@@ -319,9 +427,14 @@ namespace ProjectCalendar.Tests
                         Id = book.GetIdOfPart(part) });
                     return table;
                 }
-                populate(Table("版本排期", "版本名称", "开始日期", "美术", "分支", "灰度", "正式", "旧版计数", "备注"),
-                    Table("其他节点", "日期", "节点名称", "所属版本", "负责人", "备注"),
-                    Table("休假调班", "日期", "类型", "名称"));
+                var versions = kind == WorkbookKind.Personal ? null :
+                    Table("版本排期", "版本名称", "开始日期", "美术", "分支", "灰度", "正式", "旧版计数", "备注");
+                var tasks = kind == WorkbookKind.Team ? null :
+                    Table("其他节点", "日期", "节点名称", "所属版本", "负责人", "备注");
+                var days = kind == WorkbookKind.Personal ? null : Table("休假调班", "日期", "类型", "名称");
+                if (kind == WorkbookKind.Personal) AddBackgroundHeader(tasks);
+                populate(versions, tasks, days);
+                editSheets?.Invoke(sheets);
             }
         }
     }
