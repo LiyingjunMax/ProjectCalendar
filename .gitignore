@@ -1,0 +1,32 @@
+# Local installs, schedules, backups and generated screenshots
+/Release/
+/Backups/
+/Packages/
+/Preview/
+*.xls*
+!/Development/Template/项目日历.xlsx
+~$*
+settings.xml
+todos.xml
+
+# Build outputs and local dependencies
+bin/
+obj/
+lib/
+node_modules/
+__pycache__/
+*.zip
+*.exe
+*.dll
+*.pdb
+*.log
+
+# Local IDE and Windows state
+.vs/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+.env
+.env.*

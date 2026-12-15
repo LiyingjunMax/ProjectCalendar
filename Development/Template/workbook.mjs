@@ -1,0 +1,139 @@
+// Invoked by build.py in a temporary directory with the bundled artifact tool.
+import fs from 'node:fs/promises'
+import { SpreadsheetFile, Workbook } from '@oai/artifact-tool'
+
+const book = Workbook.create()
+const font = 'Microsoft YaHei'
+const ink = '#233B50'
+const blue = '#336B87'
+const field = '#FFF7DB'
+const optional = '#FFFCF1'
+const issue = {fill:'#FCE5DE',font:{bold:true,color:'#A83422'}}
+const dateColors = {
+  '橙色':'#FFE3C1', '蓝色':'#D7E9FF', '青色':'#CCF1F1', '红色':'#FFD9D7',
+  '紫色':'#E9DDFD', '绿色':'#D9F2D7', '粉色':'#FBD9E9', '黄色':'#FFEDAA',
+  '无底色':'#FFFFFF',
+}
+// Native Excel 1900-date serials. Some Windows clients display ISO 'd' cells as text.
+const excelDate = iso => (Date.parse(iso)-Date.UTC(1899,11,30))/86400000
+const specs = [
+  {
+    name:'版本排期', title:'项目版本计划', last:'G', note:'I', count:200,
+    headers:['版本名称','开始日期','美术截止','切分支','开灰度','正式上线'],
+    widths:[18,14,14,14,14,14], required:['B','C','G'], dates:'C:G',
+    hints:['每行一个版本，名称须唯一。','请填版本名称、开始日期和正式上线日期。','美术截止、切分支、开灰度可稍后补填。',
+           '日历自动计算版本周期和可用工作日。','工期包含开始日，不含正式上线当天。'],
+  },
+  {
+    name:'其他节点', title:'日常工作节点', last:'G', note:'I', count:1000,
+    headers:['日期','节点名称','所属版本','负责人','备注','日期底色'],
+    widths:[18,23,17,13,24,14], required:['B','C'], dates:'B:B',
+    hints:['记录节点时，填写日期和节点名称。','同一天有多个节点时，每个节点填一行。','需要关联版本时，从下拉列表选择。',
+           '只想标记某一天，只填日期和日期底色即可。','底色留空时，日历自动配色。','选择“无底色”可取消当天的底色。','也可输入六位色值，例如 #2D79E6。'],
+  },
+  {
+    name:'休假调班', title:'公司出勤调整', last:'D', note:'F', count:500,
+    headers:['日期','类型','名称'], widths:[18,14,32], required:['B','C'], dates:'B:B',
+    hints:['只填公司特殊安排，每个日期填一次。','例如，周六补班时，选择“上班”。','这里的设置优先于法定假期和周末。','日历已预置 2026 年和 2027 年的调休安排。'],
+  },
+]
+const sheets = specs.map(spec=>book.worksheets.add(spec.name))
+
+function validate(sheet, address, rule, message) {
+  sheet.getRange(address).dataValidation = {
+    allowBlank:true, rule,
+    errorAlert:{style:'stop',title:'请检查输入',message},
+  }
+}
+for (const [index,spec] of specs.entries()) {
+  const sheet = sheets[index]
+  const {last, count, note} = spec
+  const end = count+5
+  const cells = a=>sheet.getRange(a)
+  sheet.showGridLines = false
+  sheet.freezePanes.freezeRows(5)
+  const main = cells('B5:'+last+end)
+  main.format.font = { name:font, size:10, color:ink }
+  main.format.verticalAlignment = 'center'
+  main.format.rowHeight = 14
+  cells('B6:'+last+end).format.fill = optional
+  cells('B6:'+last+end).format.horizontalAlignment = 'left'
+  for (const col of spec.required) {
+    const range=cells(col+'6:'+col+end)
+    range.format.fill=field
+    const missing = index===1 && col==='C'
+      ? 'AND(C6="",OR(COUNTA(D6:F6)>0,AND(B6<>"",G6="")))'
+      : 'AND(COUNTA($B6:$'+last+'6)>0,'+col+'6="")'
+    range.conditionalFormats.addCustom(missing,issue)
+  }
+  // Calibrated by setting ColumnWidth=2.00 via Windows Excel and reading its saved width.
+  cells('A1').format.columnWidth = 2.77777777777778
+  spec.widths.forEach((width,i)=>{sheet.getCell(4,i+1).format.columnWidth=width})
+  sheet.getCell(4,spec.widths.length+1).format.columnWidth=2.5
+  cells(note+'5').format.columnWidth=42
+
+  const heading = cells('B2:'+note+'2')
+  heading.format.font={ name:font, size:14, bold:true, color:ink }
+  heading.format.verticalAlignment='center'
+  heading.format.rowHeight=24
+  heading.format.borders={bottom:{style:'thin',color:'#AACAD5'}}
+  cells('B2').values=[[spec.title]]
+  cells('B3').values=[[spec.name]]
+  cells('B3').format.font={ name:font, size:10, color:blue }
+  cells('B3').format.verticalAlignment='center'
+  cells('B4').format.rowHeight=7
+  const headers=cells('B5:'+last+'5')
+  headers.values=[spec.headers]
+  headers.format.font={ name:font, size:10, bold:true, color:ink }
+  headers.format.fill='#F2F2F2'
+  headers.format.horizontalAlignment='center'
+  const tips=cells(note+'5:'+note+(5+spec.hints.length))
+  tips.values=[['填写提示'], ...spec.hints.map(s=>[s])]
+  tips.format.font={ name:font, size:10, color:'#476377' }
+  tips.format.verticalAlignment='center'
+  tips.format.horizontalAlignment='left'
+  cells(note+'5').format.font={ name:font, size:10, bold:true, color:blue }
+  const [firstDate,lastDate]=spec.dates.split(':')
+  const address=firstDate+'6:'+lastDate+end
+  cells(address).setNumberFormat('yyyy-mm-dd')
+  cells(address).format.horizontalAlignment='right'
+  validate(sheet,address,{type:'date',operator:'between',formula1:1,formula2:2958465},'请输入完整日期，例如 2027-01-22。')
+  if (index===0) {
+    cells('B6:B'+end).setNumberFormat('@')
+    cells('B6:B'+end).conditionalFormats.addCustom('AND(B6<>"",SUMPRODUCT(--EXACT($B$6:$B$'+end+',B6))>1)',issue)
+    cells('G6:G'+end).conditionalFormats.addCustom('AND(C6<>"",G6<>"",G6<C6)',issue)
+    cells('B6:G6').values=[['示例 1.0',excelDate('2026-12-11'),excelDate('2027-01-08'),
+      excelDate('2027-01-13'),excelDate('2027-01-18'),excelDate('2027-01-22')]]
+  } else if (index===1) {
+    cells('D6:D'+end).setNumberFormat('@')
+    validate(sheet,'D6:D'+end,{type:'list',formula1:"'版本排期'!$B$6:$B$205"},'请先在版本排期中填写版本名称。')
+    const colorColumn=cells('G6:G'+end)
+    colorColumn.setNumberFormat('@')
+    colorColumn.format.horizontalAlignment='center'
+    // The app also accepts #RRGGBB. Keep the dropdown advisory, not blocking.
+    colorColumn.dataValidation={allowBlank:true,rule:{type:'list',values:Object.keys(dateColors)}}
+    for(const [label,fill] of Object.entries(dateColors)) {
+      colorColumn.conditionalFormats.addCustom('G6="'+label+'"',{fill})
+    }
+  } else {
+    validate(sheet,'C6:C'+end,{type:'list',values:['上班','休息']},'请选择上班或休息。')
+    cells('B6:B'+end).conditionalFormats.addCustom('AND(B6<>"",COUNTIF($B$6:$B$'+end+',B6)>1)',issue)
+  }
+  const body = cells('B6:'+last+end)
+  body.format.borders={insideVertical:{style:'thin',color:'#FFFFFF'}}
+  body.conditionalFormats.addCustom('MOD(ROW(),2)=1',{fill:'#FFFEFA'})
+}
+
+book.recalculate()
+for (const spec of specs) {
+  const data=await book.inspect({kind:'table', range:spec.name+'!B5:'+spec.last+'7', include:'values,formulas',
+                                tableMaxRows:3,tableMaxCols:8})
+  console.log(data.ndjson)
+  const img=await book.render({sheetName:spec.name,range:'A1:'+spec.note+'13',scale:1.2,format:'png'})
+  await fs.writeFile(spec.name+'.png',new Uint8Array(await img.arrayBuffer()))
+}
+const errors=await book.inspect({kind:'match',searchTerm:'#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!',
+                                options:{useRegex:true,maxResults:10}})
+console.log(errors.ndjson)
+const output=await SpreadsheetFile.exportXlsx(book)
+await output.save('项目日历.xlsx')
