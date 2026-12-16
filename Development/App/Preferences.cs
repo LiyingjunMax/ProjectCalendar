@@ -17,6 +17,7 @@ namespace ProjectCalendar
         public bool DarkText { get; set; }
         public CalendarStyle Style { get; set; }
         public double Scale { get; set; }=1;
+        public int DesktopMonths { get; set; }=1;
         public int? Left { get; set; }
         public int? Top { get; set; }
         public bool ShowDesktop { get; set; }=true;
@@ -59,6 +60,7 @@ namespace ProjectCalendar
                 {
                     var p=(Preferences)new XmlSerializer(typeof(Preferences)).Deserialize(stream);
                     if(!(p.Scale>=0.70 && p.Scale<=1.5)) p.Scale=1;
+                    if(p.DesktopMonths<1 || p.DesktopMonths>4) p.DesktopMonths=1;
                     // 0.82 was the solid-panel default and was not a slider step.
                     if(!(p.Glass>=0 && p.Glass<=1) || p.Glass==0.82) p.Glass=DefaultGlass;
                     if(!ValidPath(p.TeamPath)) p.TeamPath=null;

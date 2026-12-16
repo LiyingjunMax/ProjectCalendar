@@ -52,6 +52,12 @@ namespace ProjectCalendar.Tests
                 // must end after one physical pixel, with flat colour inside.
                 if(At(2, h/2)>28 || At(2, (int)(35*factor))>36)
                     throw new Exception("Unexpected desktop or header opacity");
+                // The version band reaches the rim, the countdown keeps its side insets.
+                int versionY=(int)Math.Round(78*factor),nextY=(int)Math.Round(182*factor);
+                int band=At(2,versionY),countdown=At(w/2,nextY);
+                if(band!=At(w-3,versionY) || band<55 || band>85 ||
+                    At(2,nextY)>28 || At(w-3,nextY)>28 || countdown<=28 || countdown>=band)
+                    throw new Exception("Unexpected version or countdown fill at "+w+"px: "+band+", "+countdown);
                 int straight=(int)Math.Ceiling(22*factor)+1;
                 for(int y=straight;y<h-straight;y++)
                     if(At(0,y)<40 || At(w-1,y)<40 || At(1,y)!=At(2,y) || At(w-2,y)!=At(w-3,y))

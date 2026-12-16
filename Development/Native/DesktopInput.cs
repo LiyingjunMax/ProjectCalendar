@@ -73,6 +73,8 @@ namespace ProjectCalendar.Native
 
         private void StopPointer()
         {
+            SetWheelCapture(false);
+            wheelTarget = null;
             if (pointerTimer == null) return;
             pointerTimer.Stop();
             FinishDrag();
@@ -101,17 +103,28 @@ namespace ProjectCalendar.Native
 
         private void TrackPointer(object sender, EventArgs args)
         {
-            if (disposed || !GetCursorPos(out PointPx p)) return;
+            if (disposed || !GetCursorPos(out PointPx p))
+            {
+                SetWheelCapture(false);
+                return;
+            }
             if (drag != null)
             {
+                SetWheelCapture(false);
                 // Background windows can lose capture when the pointer leaves
                 // the HWND. Observe only the mouse button for our own gesture.
                 UpdateDrag(p);
                 if (GetAsyncKeyState(SystemParameters.SwapButtons ? 2 : 1) >= 0) FinishDrag();
                 return;
             }
-            if (window.IsMouseCaptureWithin) return;
+            if (window.IsMouseCaptureWithin)
+            {
+                SetWheelCapture(false);
+                return;
+            }
             UpdatePointer(p);
+            // Occlusion can change even while the pointer stays still.
+            SetWheelCapture(wheelTarget != null && WindowFromPoint(p) == handle);
         }
 
         private void UpdatePointer(PointPx p)
@@ -123,25 +136,34 @@ namespace ProjectCalendar.Native
             {
                 hitDirty = false;
                 lastPoint = p;
-                SetHover(Pick(p));
+                SetHover(HitAt(p, out wheelTarget));
             }
         }
 
-        private Hit Pick(PointPx point)
+        private Hit Pick(PointPx point) => HitAt(point, out _);
+
+        private Hit HitAt(PointPx point, out UIElement wheelArea)
         {
+            wheelArea = null;
             if (!GetWindowRect(handle, out RectPx r) || point.X < r.Left || point.X >= r.Right ||
                 point.Y < r.Top || point.Y >= r.Bottom) return Hit.None;
             Point local = window.PointFromScreen(new Point(point.X, point.Y));
             Hit edge = PickEdge(local.X, local.Y, window.ActualWidth, window.ActualHeight);
             if (edge != Hit.None) return edge;
             DependencyObject target = window.InputHitTest(local) as DependencyObject;
+            Hit hit = Hit.None;
             while (target != null && target != window)
             {
                 if ((bool)target.GetValue(MoveHandleProperty)) return Hit.Move;
-                if (target is ButtonBase || (bool)target.GetValue(InteractiveProperty)) return Hit.Button;
+                if (target is ButtonBase) hit = Hit.Button;
+                if ((bool)target.GetValue(InteractiveProperty))
+                {
+                    if (target.GetValue(WheelActionProperty) != null) wheelArea = target as UIElement;
+                    return Hit.Button;
+                }
                 target = target is Visual ? VisualTreeHelper.GetParent(target) : LogicalTreeHelper.GetParent(target);
             }
-            return Hit.None;
+            return hit;
         }
 
         private Hit PickEdge(double x, double y, double w, double h)
@@ -176,7 +198,13 @@ namespace ProjectCalendar.Native
             e.Handled = true;
         }
 
-        private bool HandlePointerMessage(int msg, IntPtr lParam, out IntPtr result)
+        private static PointPx MessagePosition(IntPtr value)
+        {
+            int packed = unchecked((int)value.ToInt64());
+            return new PointPx((short)packed, (short)(packed >> 16));
+        }
+
+        private bool HandlePointerMessage(int msg, IntPtr wParam, IntPtr lParam, out IntPtr result)
         {
             result = IntPtr.Zero;
             switch (msg)
@@ -185,11 +213,20 @@ namespace ProjectCalendar.Native
                     result = new IntPtr(3);
                     return true;
                 case 0x0084: // WM_NCHITTEST, signed screen coordinates
-                    int packed = unchecked((int)lParam.ToInt64());
-                    var p = new PointPx((short)packed, (short)(packed >> 16));
+                    var p = MessagePosition(lParam);
                     var hit = drag?.Target ?? (window.IsMouseCaptureWithin ? Hit.Button : Pick(p));
                     result = new IntPtr(hit == Hit.None ? -1 : 1); // HTTRANSPARENT or HTCLIENT
                     return true;
+                case 0x020a: // WM_MOUSEWHEEL, screen coordinates even on a non-activating window
+                    if (drag != null || !window.IsVisible) return false;
+                    var point = MessagePosition(lParam);
+                    var local = window.PointFromScreen(new Point(point.X, point.Y));
+                    var hovered = window.InputHitTest(local) as UIElement;
+                    if (hovered == null) return false;
+                    var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount,
+                        (short)(wParam.ToInt64() >> 16)) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+                    hovered.RaiseEvent(wheel);
+                    return wheel.Handled;
                 case 0x0201: // WM_LBUTTONDOWN
                 case 0x0203: // WM_LBUTTONDBLCLK
                     if (!GetCursorPos(out PointPx down)) return false;

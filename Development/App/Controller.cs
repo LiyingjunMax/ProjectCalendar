@@ -24,20 +24,25 @@ namespace ProjectCalendar
         private readonly DispatcherTimer redraw=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(54) };
         private DateTime today=DateTime.Today;
         private bool closing;
-        private bool saveWarning;
+        private bool saveWarning,monthSaveQueued;
 
         internal Controller(Preferences prefs) { Prefs=prefs; }
 
         internal void Start()
         {
             widget=new Widget();
+            widget.MonthCountChanged+=QueueMonthSave;
             popup=new CalendarPopup(this);
             widget.Closing+=(s,e)=>{ if(!closing) e.Cancel=true; };
             popup.Closing+=(s,e)=>{ if(!closing){ e.Cancel=true; popup.Hide(); } };
             Redraw();
             desktop=new DesktopHost(widget,Prefs.Left,Prefs.Top);
             desktop.EnableInteractions(Widget.BaseWidth,widget.LogicalHeight,widget.Corner);
-            desktop.ScaleChanged+=value=>Prefs.Scale=value;
+            desktop.ScaleChanged+=value=>{
+                bool rearrange=Prefs.DesktopMonths==2 && MonthView.StackPair(Prefs.Scale)!=MonthView.StackPair(value);
+                Prefs.Scale=value;
+                if(rearrange) PreviewWidget();
+            };
             desktop.PlacementChanged+=Remember;
             desktop.SetFrosted(Prefs.Frosted);
             if(Prefs.ShowDesktop) widget.Show();
@@ -102,6 +107,16 @@ namespace ProjectCalendar
                 else if((DateTime.UtcNow-popup.HiddenAt).TotalMilliseconds>290) Activate();
             };
         }
+        private void QueueMonthSave()
+        {
+            if(monthSaveQueued || closing) return;
+            monthSaveQueued=true;
+            // Let WPF lay out and paint the new calendar before writing preferences.
+            widget.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(()=>{
+                monthSaveQueued=false;
+                if(!closing) Save();
+            }));
+        }
         internal void Save()
         {
             try { Prefs.Save(); }
@@ -159,6 +174,7 @@ namespace ProjectCalendar
             Prefs.DarkText=false;
             Prefs.Style=CalendarStyle.Clear;
             Prefs.Scale=1;
+            Prefs.DesktopMonths=1;
             desktop.ResetPosition();
             Save();
             Render();

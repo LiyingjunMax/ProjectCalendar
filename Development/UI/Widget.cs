@@ -17,6 +17,11 @@ namespace ProjectCalendar.UI
     {
         public const int BaseWidth=432, BaseHeight=344+MonthView.DesktopRowsHeight;
         private readonly DesktopPage page=new DesktopPage();
+        internal event Action MonthCountChanged
+        {
+            add => page.MonthCountChanged+=value;
+            remove => page.MonthCountChanged-=value;
+        }
         internal double LogicalHeight=>page.LogicalHeight;
         internal int Corner=>page.Corner;
 
@@ -63,6 +68,7 @@ namespace ProjectCalendar.UI
         internal Border Build(Schedule model,DateTime day,Preferences pref,string error,WeeklyTodos weekly)
         {
             data=model;
+            preferences=pref;
             todos=weekly;
             if(today!=day || todoPage>=PageCount) todoPage=0;
             ink=new DesktopInk(pref.DarkText,pref.Style);
@@ -76,6 +82,8 @@ namespace ProjectCalendar.UI
                 month=MonthView.MonthOf(today);
                 target=null;
             }
+            month=ClampMonth(month);
+            if(target.HasValue) month=MonthForTarget(target.Value);
             Draw();
             if(body.Parent is Border old) old.Child=null;
             var pane=DesktopGlass.Make(body,pref.Glass,pref.DarkText,ink.Corner,LogicalHeight);
@@ -93,17 +101,13 @@ namespace ProjectCalendar.UI
             var heading=Header();
             var versionRow=VersionLine();
             var stages=Stages(next);
-            var navigation=MonthHeader();
             var panel=Column(heading,versionRow,stages,NextLine(next));
             if(ShowTarget)
             {
-                versionRow.Height=34;
                 stages.Height=60;
-                navigation.Height=32;
                 panel.Children.Add(TargetLine(target.Value));
             }
-            panel.Children.Add(navigation.Space(4,ShowTarget ? 0 : 13));
-            panel.Children.Add(MonthView.Build(data,month,today,target??today,SelectDate,ink));
+            panel.Children.Add(CalendarArea());
             panel.Children.Add(Divider().Space(3,4,3,TodoRows==0 ? 10 : 0));
             panel.Children.Add(HolidayLine());
             if(TodoRows>0) panel.Children.Add(Tasks());
@@ -139,7 +143,7 @@ namespace ProjectCalendar.UI
             var date=ink.Type(stamp,ink.Mono ? 32 : 26,ink.Main,ink.Mono);
             var weekday=ink.Type(Week(today),14,ink.Song ? "#FFFFFF" : ink.Sub);
             var label=Box(weekday,ink.Song ? "#AA4835" : "#00000000",2,ink.Song ? 5 : 0,ink.Song ? 2 : 0);
-            var browsing=target!=null || month!=MonthView.MonthOf(today);
+            var browsing=target!=null || month!=ClampMonth(MonthView.MonthOf(today));
             var caption=Row(date);
             if(browsing && ink.Clear)
             {
@@ -171,8 +175,11 @@ namespace ProjectCalendar.UI
 
         private Grid VersionLine()
         {
-            if(version==null) return Pair(ink.Type("近期安排",18,ink.Main,true),
-                ink.Type("从托盘打开团队排期添加版本",12,ink.Quiet),38).Space(4,0,4);
+            Grid Strip(FrameworkElement title,FrameworkElement controls) =>
+                Pair(title.Space(10,0,8),controls.Space(0,0,5),DesktopGlass.VersionHeight)
+                    .Space(0,0,0,ShowTarget ? 0 : 4);
+            if(version==null) return Strip(ink.Type("近期安排",18,ink.Main,true),
+                ink.Type("从托盘打开团队排期添加版本",12,ink.Quiet));
             var name=ink.Type(version.Name,17,ink.Main,!ink.Clear);
             name.ToolTip=version.Name;
             name.HorizontalAlignment=HorizontalAlignment.Left;
@@ -183,7 +190,7 @@ namespace ProjectCalendar.UI
             if(data.Versions.Count>1)
                 actions.Children.Add(NavigationPair(VersionArrow(data,version,-1,ChangeVersion,ink),
                     VersionArrow(data,version,1,ChangeVersion,ink)));
-            return Pair(name.Space(4,0,8),actions,38);
+            return Strip(name,actions);
         }
         private void ChangeVersion(ProjectVersion chosen)
         {
@@ -217,7 +224,7 @@ namespace ProjectCalendar.UI
                 BorderBrush=Paint(color),BorderThickness=new Thickness(upcoming ? .8 : 0)
             };
             string title=item==null ? StageName(kind) : StageName(item);
-            var label=ink.Type(title,13.5,upcoming ? color : ink.Main,upcoming && !ink.Clear);
+            var label=ink.Type(title,13.5,color,upcoming && !ink.Clear);
             label.Width=68;
             var line=Row(marker.Space(0,0,7),label,
                 ink.Type(item==null ? "待定" : item.Date.ToString("MM/dd"),13,ink.Sub),
@@ -237,7 +244,7 @@ namespace ProjectCalendar.UI
             var heading=Row(ink.Type(prefix,13,ink.Sub).Space(0,0,10),ink.Type(StageName(item),14,color,!ink.Clear));
             var remaining=WorkdayPhrase(data,today,item.Date,color,ink);
             var row=Pair(heading.Space(0,0,8),remaining,33);
-            var strip=Box(row,ink.Dark ? "#25FFFFFF" : "#390D1215",2,9);
+            var strip=Box(row,ink.Dark ? "#18FFFFFF" : "#1B0D1215",2,9);
             var go=Control(strip,prefix+"  "+StageName(item)+"  "+item.Date.ToString("yyyy年M月d日")+"  "+PlainText(remaining),()=>GoTo(item.Date),39);
             go.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             return go;
@@ -260,31 +267,23 @@ namespace ProjectCalendar.UI
         private void GoTo(DateTime date)
         {
             if(date.Year<1901 || date.Year>2100) return;
-            month=MonthView.MonthForSelection(month,date);
+            month=MonthForTarget(date);
             target=date==today ? (DateTime?)null : date;
             Draw();
         }
         private void ReturnToday()
         {
-            month=MonthView.MonthOf(today);
+            month=ClampMonth(MonthView.MonthOf(today));
             target=null;
             Draw();
         }
         private void ShiftMonth(int step)
         {
             var next=month.AddMonths(step);
-            if(next.Year<1901 || next.Year>2100) return;
+            if(next!=ClampMonth(next)) return;
             month=next;
             target=null;
             Draw();
-        }
-        private FrameworkElement MonthHeader()
-        {
-            var nav=NavigationPair(Arrow(-1,"上个月",()=>ShiftMonth(-1)),Arrow(1,"下个月",()=>ShiftMonth(1)));
-            var title=ink.Type(month.ToString(ink.Mono ? "yyyy / MM" : "yyyy年M月"),16,ink.Main,!ink.Clear);
-            var legend=Row(MonthView.Bar(ink.Work,11,2),ink.Type("工作",11.5,ink.Sub).Space(5,0,11),
-                MonthView.Bar(ink.Rest,11,2),ink.Type("休息",11.5,ink.Sub).Space(5));
-            return Pair(Row(title,legend.Space(18,1)),nav,39);
         }
 
         private TextBlock DayDistance(DateTime date,string prefix,string color,double size,int? length=null)

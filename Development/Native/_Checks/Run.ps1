@@ -14,7 +14,7 @@ $references = 'mscorlib','System','System.Core','System.Xaml','WindowsBase','Pre
     ForEach-Object { '/reference:' + [IO.Path]::Combine($framework, $_ + '.dll') }
 $output = Join-Path $PSScriptRoot ('Checks-' + [Guid]::NewGuid().ToString('N') + '.exe')
 try {
-    & $Compiler /target:exe /nologo /nostdlib /noconfig /warnaserror /langversion:7.3 /out:"$output" /win32manifest:"$sourceDir\..\App\app.manifest" @references "$sourceDir\DesktopHost.cs" "$sourceDir\DesktopInput.cs" "$sourceDir\WindowApi.cs" "$sourceDir\GlassBackdrop.cs" "$PSScriptRoot\Checks.cs" "$PSScriptRoot\InteractionChecks.cs" "$PSScriptRoot\GlassChecks.cs"
+    & $Compiler /target:exe /nologo /nostdlib /noconfig /warnaserror /langversion:7.3 /out:"$output" /win32manifest:"$sourceDir\..\App\app.manifest" @references "$sourceDir\DesktopHost.cs" "$sourceDir\DesktopInput.cs" "$sourceDir\DesktopWheel.cs" "$sourceDir\WindowApi.cs" "$sourceDir\GlassBackdrop.cs" "$PSScriptRoot\Checks.cs" "$PSScriptRoot\InteractionChecks.cs" "$PSScriptRoot\GlassChecks.cs"
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
     $checks = @()
     if ($Glass) { $checks += '--glass' }

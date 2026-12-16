@@ -11,6 +11,8 @@ namespace ProjectCalendar.UI
     // Lay out the plate in real screen pixels. Only the content is scaled by the Viewbox.
     internal sealed class DesktopGlass : FrameworkElement
     {
+        private const int HeaderHeight=61;
+        internal const int VersionHeight=34;
         private readonly double opacity;
         private readonly bool darkInk;
         private readonly double corner;
@@ -126,13 +128,13 @@ namespace ProjectCalendar.UI
                 cachedOpacity==tint && cachedDark==dark && cachedDpi==scale && cachedCorner==corner) return cached;
 
             double radius=Math.Min(corner*w/Widget.BaseWidth,Math.Min(w,h)*.5);
-            double stroke=Math.Min(radius,Math.Max(1,Math.Round(scale*.8)));
+            double stroke=Math.Min(radius,RimWidth(scale));
             var color=dark ? Color.FromRgb(249,249,246) : Color.FromRgb(18,23,26);
             var pixels=new uint[w*h];
             var center=Pack(color,tint,0);
             // Tint the heading within the same transparent sheet.
             double headerTint=tint+.42*tint*(1-tint);
-            int titleHeight=(int)Math.Round(61.0*w/Widget.BaseWidth);
+            int titleHeight=RowEdge(HeaderHeight,w);
             var header=Pack(color,headerTint,0);
             int span=(int)Math.Ceiling(radius);
             for(int y=0;y<h;y++)
@@ -171,6 +173,9 @@ namespace ProjectCalendar.UI
             base.OnDpiChanged(oldDpi,newDpi);
             InvalidateVisual();
         }
+        private static double RimWidth(double dpi) => Math.Max(1,Math.Round(dpi*.8));
+        private static int RowEdge(int y,int width) => (int)Math.Round(y*(double)width/Widget.BaseWidth);
+
         protected override void OnRender(DrawingContext dc)
         {
             var dpi=VisualTreeHelper.GetDpi(this);
@@ -179,6 +184,13 @@ namespace ProjectCalendar.UI
             if(w<2 || h<2) return;
             var image=Plate(w,h,dpi.DpiScaleX,opacity,darkInk,corner);
             dc.DrawImage(image,new Rect(0,0,w/dpi.DpiScaleX,h/dpi.DpiScaleY));
+
+            // Draw the full-width band outside the text shadow, up to the physical rim.
+            double edge=RimWidth(dpi.DpiScaleX);
+            int top=RowEdge(HeaderHeight,w), bottom=RowEdge(HeaderHeight+VersionHeight,w);
+            if(w>2*edge && bottom<h)
+                dc.DrawRectangle(Design.Paint(darkInk ? "#10000000" : "#33000000"),null,
+                    new Rect(edge/dpi.DpiScaleX,top/dpi.DpiScaleY,(w-2*edge)/dpi.DpiScaleX,(bottom-top)/dpi.DpiScaleY));
         }
     }
 

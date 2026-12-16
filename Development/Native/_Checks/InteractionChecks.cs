@@ -24,7 +24,7 @@ namespace ProjectCalendar.Native
             var handle = new Border { Width = 80, Height = 48, Background = Brushes.Black };
             var other = new Border { Width = 80, Height = 48, Background = Brushes.Black };
             DesktopHost.SetMoveHandle(handle, true);
-            DesktopHost.SetInteractive(other, true);
+            DesktopHost.SetWheelAction(other, (delta, fine, timestamp) => { });
             foreach (var item in new UIElement[] { button, handle, other })
             {
                 Canvas.SetLeft(item, item == button ? 50 : item == handle ? 300 : 175);
@@ -71,7 +71,34 @@ namespace ProjectCalendar.Native
                 Verify(At(9, 310), 1 | 8);
                 Verify(At(207, 310), 2 | 8);
                 Verify(At(250, 100), 0);
+                Call(host, "UpdatePointer", At(107, 37));
+                Check(Read<UIElement>(host, "wheelTarget") == other, "Missing hover target over month grid.");
+                Call(host, "UpdatePointer", At(45, 37));
+                Check(Read<UIElement>(host, "wheelTarget") == null, "Wheel target leaked onto unrelated button.");
+                DesktopHost.SetWheelAction(button, (delta, fine, timestamp) => { });
+                Call(host, "UpdatePointer", At(50, 38));
+                Check(Read<UIElement>(host, "wheelTarget") == button, "Calendar button hid its wheel target.");
+                DesktopHost.SetWheelAction(button, null);
+                Call(host, "UpdatePointer", At(108, 160));
+                Check(Read<UIElement>(host, "wheelTarget") == null, "Wheel target retained outside the month grid.");
                 Check(SendMessage(hwnd, 0x0021, IntPtr.Zero, IntPtr.Zero).ToInt32() == 3, "Expected MA_NOACTIVATE.");
+                // Route the wheel to the hovered calendar area even though the
+                // desktop window never has keyboard focus. Do not move the cursor.
+                int wheelDelta = 0;
+                other.PreviewMouseWheel += (s, e) => { wheelDelta += e.Delta; e.Handled = true; };
+                void Wheel(PointPx p, int delta)
+                {
+                    Call(host, "UpdatePointer", p);
+                    IntPtr coords = new IntPtr((p.X & 0xffff) | (p.Y << 16));
+                    SendMessage(hwnd, 0x020a, new IntPtr(delta << 16), coords);
+                    DrainDispatcher();
+                }
+                Wheel(At(107, 37), -120);
+                Check(wheelDelta == -120, "Inactive calendar missed or duplicated the wheel step.");
+                Wheel(At(45, 37), 120);
+                Check(wheelDelta == -120, "Scrolling outside the calendar changed its zoom.");
+                Wheel(At(107, 37), 120);
+                Check(wheelDelta == 0 && GetForegroundWindow() != hwnd, "Wheel zoom must not activate the desktop.");
                 int commits = 0;
                 double scale = 1;
                 host.PlacementChanged += () => commits++;

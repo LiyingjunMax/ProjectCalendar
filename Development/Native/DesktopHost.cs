@@ -177,7 +177,7 @@ namespace ProjectCalendar.Native
         private IntPtr WindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (disposed) return IntPtr.Zero;
-            if (!unlocked && pointerTimer != null && HandlePointerMessage(msg, lParam, out var result))
+            if (!unlocked && pointerTimer != null && HandlePointerMessage(msg, wParam, lParam, out var result))
             {
                 handled = true;
                 return result;

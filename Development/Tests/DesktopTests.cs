@@ -14,7 +14,7 @@ using static ProjectCalendar.UI.Design;
 
 namespace ProjectCalendar.Tests
 {
-    internal static class DesktopTests
+    internal static partial class DesktopTests
     {
         private static readonly DateTime Today=new DateTime(2026,12,15);
         private const string HolidayText="下个假期还有17天(13个工作日)，3天假期！";
@@ -61,6 +61,7 @@ namespace ProjectCalendar.Tests
             var prefs=new Preferences { Glass=.25 };
             var todos=new WeeklyTodos(path);
             var original=new Schedule(versions,events,rules);
+            CheckMultiMonth(original);
             var page=new DesktopPage();
             var clean=page.Build(original,Today,prefs,"",todos);
             Runner.Render(clean,"current");
@@ -75,6 +76,14 @@ namespace ProjectCalendar.Tests
             Expect(parts.Length==3 && parts[1].Text=="17" && parts[1].Foreground==Paint(Amber)
                 && parts[0].Foreground==amount.Foreground && parts[2].Foreground==amount.Foreground,"only number accented");
             Expect(Find<TextBlock>(ButtonFor(clean,"下个节点")).Any(x=>x.Text=="美术截止" && x.Foreground==Paint(Amber)),"next title tinted");
+            foreach(var title in new[]{"美术截止","切分支","开灰度","正式上线"})
+            {
+                var stage=ButtonFor(clean,"跳转到"+title);
+                var dot=Find<System.Windows.Shapes.Ellipse>(stage).Single();
+                var texts=Find<TextBlock>(stage).ToArray();
+                Expect(texts.Single(t=>t.Text==title).Foreground==dot.Fill,"stage title matches marker "+title);
+                Expect(texts.Where(t=>t.Text!=title).All(t=>t.Foreground!=dot.Fill),"neutral date and weekday "+title);
+            }
             Click(clean,"下个版本");
             Expect(Has(clean,"示例 1.1") && Has(clean,"2027年2月"),"version navigation");
             Expect(!ButtonFor(clean,"下个版本").IsEnabled,"last version has no successor");
@@ -126,6 +135,21 @@ namespace ProjectCalendar.Tests
                 todos.Sync("preview.xlsx",schedule,Today);
                 var sheet=page.Build(schedule,Today,prefs,"",todos);
                 Runner.Render(sheet,"todo");
+                var tasksTop=ButtonFor(sheet,"标记完成 确认设计素材清单").TranslatePoint(new Point(),sheet);
+                int wheelTime=0;
+                void Step(int delta,int count)
+                {
+                    WaitForPlainWheel();
+                    RaiseWheel(sheet,delta,wheelTime+=200);
+                    SettleWheel(sheet);
+                    Expect(prefs.DesktopMonths==count,"single zoom step with weekly tasks");
+                }
+                Step(-240,2);
+                Step(-240,4);
+                var expandedTop=ButtonFor(sheet,"标记完成 确认设计素材清单").TranslatePoint(new Point(),sheet);
+                Expect((expandedTop-tasksTop).Length<.5,"calendar zoom leaves the weekly tasks in place");
+                Step(240,2);
+                Step(240,1);
                 Click(sheet,"标记完成 确认设计素材清单");
                 Expect(Has(sheet,"1 / 2 已完成"),"done count");
                 Expect(todos.Next(schedule,Today).Title=="整理本周测试反馈","next skips completed tasks");

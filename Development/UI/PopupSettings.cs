@@ -93,6 +93,8 @@ namespace ProjectCalendar.UI
                 Switch("磨砂模糊（默认关闭）",p.Frosted,()=>{ p.Frosted=!p.Frosted; app.PreviewWidget(); app.Save(); Render(); }),
                 Switch("浅色壁纸用深色文字",p.DarkText,()=>{ p.DarkText=!p.DarkText; app.PreviewWidget(); app.Save(); Render(); }),
                 Text("长按右上角十字拖动位置，拖动边缘等比缩放。",12,Muted).Space(6,9),
+                Text("在月历内向下滚动看更多月份，向上滚动放大。",12,Muted).Space(6,4),
+                Text("按住 Ctrl 滚动可逐个增减月份，包括三个月同屏。",12,Muted).Space(6,4),
                 LabelButton("恢复默认位置和外观",app.Reset,Aqua).Space(0,8),
                 Rule().Space(0,21,0,14),
                 Text("内置 2026、2027 年中国大陆放假调休安排。",12,Muted).Space(6,4),

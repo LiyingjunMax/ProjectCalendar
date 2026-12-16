@@ -60,7 +60,7 @@ try {
     $sources = @{}
     $paths = @(
         '.gitattributes','.gitignore','README.md','CHANGELOG.md','build.ps1',
-        'docs\images\desktop.png','docs\images\tray.png','docs\images\styles.png',
+        'docs\images\desktop.png','docs\images\overview.png','docs\images\tray.png','docs\images\styles.png',
         'Development\README.md','Development\使用说明.txt','Development\OpenXml-LICENSE.txt',
         'Development\ProjectCalendar.csproj','Development\App\*.cs','Development\App\app.manifest',
         'Development\Assets\Calendar.ico','Development\Build\*.ps1','Development\Core\*.cs',
@@ -84,6 +84,7 @@ try {
         'today-150'='桌面日历大图'; 'target-day'='选中目标日'; 'holiday-150'='目标日倒计时大图'
         'team-agenda'='团建日与个人事项'; 'team-version'='团队节点版本详情'
         'team-and-personal'='团队节点与个人待办'; 'team-only'='团队自定义节点'
+        'multi-2'='双月同屏'; 'multi-3'='三月同屏'; 'multi-4'='四月同屏'
     }
     foreach ($key in $pictures.Keys) {
         Copy-Item -LiteralPath "Development\bin\Test\preview\$key.png" -Destination "Preview\$($pictures[$key]).png" -Force

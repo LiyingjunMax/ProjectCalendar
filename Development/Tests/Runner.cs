@@ -88,7 +88,8 @@ namespace ProjectCalendar.Tests
             {
                 File.Copy(Preferences.Template(WorkbookKind.Team),path);
                 File.Copy(Preferences.Template(WorkbookKind.Personal),personal);
-                var p=new Preferences { Scale=1.15, Glass=.67, ShowDesktop=false, Style=CalendarStyle.Mono, Left=-264, Top=45 };
+                var p=new Preferences { Scale=1.15, Glass=.67, ShowDesktop=false, Style=CalendarStyle.Mono,
+                    Left=-264, Top=45, DesktopMonths=3 };
                 var select=p.SelectWorkbook(WorkbookKind.Team,path);
                 Wait(()=>select.IsCompleted);
                 select.GetAwaiter().GetResult();
@@ -105,10 +106,18 @@ namespace ProjectCalendar.Tests
                 p.Save(config);
                 p.Save(config);
                 var saved=Preferences.Load(config);
+                Require(saved.DesktopMonths==3,"three-month desktop survives restart");
                 Require(saved.Style==CalendarStyle.Mono && !saved.ShowDesktop && saved.Scale==1.15 && saved.Glass==.67 && saved.Left==-264 &&
                     saved.Workbook(WorkbookKind.Team)==path && saved.Workbook(WorkbookKind.Personal)==personal,"two-path settings");
                 File.WriteAllText(config,"<Preferences><Glass>0.82</Glass><Scale>0.9</Scale><Left>-1280</Left><Top>320</Top></Preferences>");
                 var migration=Preferences.Load(config);
+                Require(migration.DesktopMonths==1,"legacy settings open with a single month");
+                foreach(int count in new[]{0,5})
+                {
+                    File.WriteAllText(config,"<Preferences><DesktopMonths>"+count+"</DesktopMonths></Preferences>");
+                    int restored=Preferences.Load(config).DesktopMonths;
+                    Require(restored>=1 && restored<=4,"invalid month count "+count);
+                }
                 Require(migration.Glass==Preferences.DefaultGlass && migration.Scale==.9 && migration.Left==-1280 && migration.Top==320 && !migration.Frosted,"migrate former opaque default");
                 migration.Glass=0;
                 migration.Frosted=false;

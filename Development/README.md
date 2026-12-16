@@ -4,7 +4,7 @@
 
 工程文件为 [ProjectCalendar.csproj](ProjectCalendar.csproj)，使用 C# 7.3、WPF 和 .NET Framework 4.8。以下 PowerShell 命令均从**仓库根目录**运行，根目录下应能看到 `build.ps1` 和 `Development`。
 
-`main` 分支保存源码和模板，`release` 分支保存 Windows 运行文件。当前稳定版是 [2.4.1](https://github.com/LiyingjunMax/ProjectCalendar/tree/v2.4.1)。
+`main` 分支保存源码和模板，`release` 分支保存 Windows 运行文件。当前稳定版是 [2.5.0](https://github.com/LiyingjunMax/ProjectCalendar/tree/v2.5.0)。
 
 ## 获取与构建
 
@@ -55,6 +55,12 @@ Set-Location -LiteralPath .\ProjectCalendar
 两张节点页各自取同一天最后一次明确指定的底色。显示时依次使用个人指定、团队指定、自动配色。「无底色」也算明确指定。团队自定义节点默认粉色，个人节点默认紫色。
 
 [WeeklyTodos](App/WeeklyTodos.cs) 根据个人表路径、节点日期、名称、所属版本、负责人、备注和重复次序识别事项。单独修改日期底色或切换团队表路径会保留勾选。测试请使用临时副本，避免碰到个人工作簿和本机状态文件。
+
+## 桌面月历交互
+
+[DesktopWheel](Native/DesktopWheel.cs) 仅在指针悬停于可见月历时启用滚轮监听，离开或被其他窗口盖住时释放监听。普通窗口消息和原生回调都交给 [DesktopMonths](UI/DesktopMonths.cs) 处理。相邻输入间隔小于 120 毫秒时归为一次滚动，首尾档位用 32 毫秒确认方向，过滤滚轮回弹。
+
+[MonthOverview](UI/MonthOverview.cs) 负责多月布局。显示月数保存在本机设置里。用 [MultiMonthTests](Tests/MultiMonthTests.cs) 检查跨批次滚动、跨年选择、六行月份和缩放后的选中框。
 
 ## 验证
 
