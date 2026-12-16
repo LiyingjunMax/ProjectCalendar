@@ -10,6 +10,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from zipfile import ZipFile
+
+from lxml import etree
 
 
 HERE = Path(__file__).resolve().parent
@@ -19,7 +22,7 @@ SKILLS = CODEX_HOME / 'plugins/cache/openai-primary-runtime'
 WORKBOOKS = {
     '团队排期.xlsx': [('版本排期', 'G', 'I', 10), ('休假调班', 'D', 'F', 9),
                       ('自定义节点', 'G', 'I', 14)],
-    '个人节点.xlsx': [('其他节点', 'G', 'I', 12)],
+    '个人节点.xlsx': [('其他节点', 'F', 'H', 13)],
 }
 
 
@@ -43,10 +46,34 @@ def build(folder):
         # Remove only this temporary NTFS junction, never the dependency tree.
         modules.rmdir()
 
+    add_version_choices(folder)
     for filename, sheets in WORKBOOKS.items():
         check_workbook(folder, tools, filename, sheets)
     for filename in WORKBOOKS:
         shutil.copyfile(folder / filename, HERE / filename)
+
+
+def add_version_choices(folder):
+    """Bind the dropdown to a hidden local list without rewriting sheet styles."""
+    path = folder / '个人节点.xlsx'
+    temp = path.with_suffix('.tmp')
+    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+    with ZipFile(path) as original, ZipFile(temp, 'w') as updated:
+        for part in original.infolist():
+            data = original.read(part)
+            if part.filename == 'xl/workbook.xml':
+                root = etree.fromstring(data)
+                sheets = root.find(ns + 'sheets')
+                sheets.find(ns + "sheet[@name='日历版本列表']").set('state', 'hidden')
+                names = root.find(ns + 'definedNames')
+                if names is None:
+                    names = etree.Element(ns + 'definedNames')
+                    sheets.addnext(names)
+                name = etree.SubElement(names, ns + 'definedName', name='ProjectCalendarVersions')
+                name.text = "'日历版本列表'!$A$1:$A$1"
+                data = etree.tostring(root, encoding='utf-8', xml_declaration=True)
+            updated.writestr(part, data)
+    temp.replace(path)
 
 
 def check_workbook(folder, tools, filename, sheets):

@@ -53,9 +53,10 @@ namespace ProjectCalendar.UI
                 LabelButton("打开"+name,()=>app.OpenWorkbook(kind)),
                 LabelButton("打开文件夹",()=>app.OpenFolder(kind)));
             var group=Column(heading,hint.Space(0,2),location.Space(0,6));
-            if(failed)
+            string notice=failed ? source.Error : kind==WorkbookKind.Personal ? app.VersionNotice : "";
+            if(notice!="")
             {
-                var issue=Text(source.Error,12,Amber);
+                var issue=Text(notice,12,Amber);
                 issue.TextWrapping=TextWrapping.Wrap;
                 group.Children.Add(issue.Space(0,4));
             }
@@ -103,9 +104,10 @@ namespace ProjectCalendar.UI
                 Text("团队自定义节点",14).Space(6),
                 Text("在团队表的「自定义节点」填日期和名称，如团建日。",12,Soft).Space(6,5),
                 Text("粉色标记团队活动，活动不改变出勤或个人待办。",12,Muted).Space(6,4),
-                Text("本周工作节点",14).Space(6,14),
-                Text("「其他节点」中本周的事项可在桌面打勾。",12,Soft).Space(6,5),
-                Text("完成状态保存在本机，点击标题可跳到当天。",12,Muted).Space(6,4),
+                Text("个人工作节点",14).Space(6,14),
+                Text("「本周」列出本周全部节点，「剩余」只列下周起的未完成项。",12,Soft).Space(6,5),
+                Text("勾选完成，点标题跳转日期，点「！」查看版本和备注。",12,Muted).Space(6,4),
+                Text("所属版本可留空，关闭个人表后从团队排期同步下拉选项。",12,Muted).Space(6,4),
                 Text("日期底色",14).Space(6,14),
                 Text("在「其他节点」填日期和底色即可单独标色。",12,Soft).Space(6,5),
                 Text("留空时按节点类型配色，选「无底色」可取消。",12,Muted).Space(6,4));

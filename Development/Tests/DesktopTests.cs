@@ -176,9 +176,57 @@ namespace ProjectCalendar.Tests
                 todos.Sync("preview.xlsx",schedule,Today.AddDays(7));
                 sheet=page.Build(schedule,Today.AddDays(7),prefs,"",todos);
                 Expect(sheet.Height==Widget.BaseHeight,"collapse next week");
+                CheckRemainingTasks(original,todos);
             }
             finally { System.IO.File.Delete(path); }
             Console.WriteLine("OK  Desktop navigation, holiday, WPF todo actions, three styles");
+        }
+
+        private static void CheckRemainingTasks(Schedule original,WeeklyTodos todos)
+        {
+            var tasks=new[] {
+                new Milestone(Today.AddDays(30),"下月复盘",MilestoneKind.Custom,""),
+                new Milestone(Today.AddDays(7),"提交评审",MilestoneKind.Custom,"",note:"带上测试报告"),
+                new Milestone(Today.AddDays(6),"周一例会",MilestoneKind.Custom,"示例 1.0"),
+                new Milestone(Today.AddDays(8),"检查清单",MilestoneKind.Custom," ",note:"  ")
+            };
+            var schedule=new Schedule(original.Versions.ToList(),original.Milestones.Concat(tasks).ToList(),
+                new Dictionary<DateTime,DayInfo>());
+            todos.Sync("future.xlsx",schedule,Today);
+            var panel=Widget.Build(schedule,Today,new Preferences(),"",todos);
+            Runner.Render(panel,"todo-remaining");
+            Expect(Has(panel,"4 项未完成") && Has(panel,"1/2"),"open upcoming when this week is empty");
+            var first=ButtonFor(panel,"跳转到 周一例会");
+            var second=ButtonFor(panel,"跳转到 提交评审");
+            var third=ButtonFor(panel,"跳转到 检查清单");
+            double Top(Button button)=>button.TranslatePoint(new Point(),panel).Y;
+            Expect(Top(first)<Top(second) && Top(second)<Top(third) && !Has(panel,"下月复盘"),
+                "first page shows the earliest three tasks in order");
+            var details=Find<Button>(panel).Select(b=>AutomationProperties.GetName(b))
+                .Where(s=>s.StartsWith("查看节点详情 ",StringComparison.Ordinal)).ToArray();
+            Expect(details.SequenceEqual(new[]{"查看节点详情 周一例会","查看节点详情 提交评审"}),
+                "version or note alone enables details, whitespace does not");
+            var noteOnly=DesktopPage.TaskTipContent(tasks[1]);
+            noteOnly.Measure(new Size(noteOnly.Width,double.PositiveInfinity));
+            noteOnly.Arrange(new Rect(noteOnly.DesiredSize));
+            Expect(Has(noteOnly,"带上测试报告") && !Has(noteOnly,"所属版本"),"omit absent version from details");
+            var versionOnly=DesktopPage.TaskTipContent(tasks[2]);
+            versionOnly.Measure(new Size(versionOnly.Width,double.PositiveInfinity));
+            versionOnly.Arrange(new Rect(versionOnly.DesiredSize));
+            Expect(Has(versionOnly,"示例 1.0") && !Has(versionOnly,"备注"),"omit absent note from details");
+            Click(panel,"下一页待办");
+            Expect(Has(panel,"下月复盘") && Has(panel,"2/2"),"remaining page two");
+            Click(panel,"标记完成 下月复盘");
+            Expect(Has(panel,"3 项未完成") && Has(panel,"周一例会") && !Has(panel,"下月复盘"),
+                "completion clamps the last page");
+            Click(panel,"撤销完成 下月复盘");
+            Expect(Has(panel,"4 项未完成"),"undo upcoming task");
+            Click(panel,"下一页待办");
+            Expect(Has(panel,"下月复盘"),"restored at original date");
+            Click(panel,"本周工作节点");
+            Expect(Has(panel,"本周暂无工作节点") && !Has(panel,"下月复盘"),"empty weekly tab");
+            Click(panel,"剩余工作节点");
+            Expect(Has(panel,"1/2") && Has(panel,"周一例会"),"return to first upcoming page");
         }
 
         private static void CheckTargetLine(Border panel,string expected=null)
@@ -370,11 +418,25 @@ namespace ProjectCalendar.Tests
                 Refresh();
                 Expect(panel.Height==Widget.BaseHeight,"scratch file starts empty");
                 SaveNodes(path,"其他节点",("B6","2026-12-16"),("C6","测试周会"),("D6","示例 1.0"),
-                    ("B7","2026-12-17"),("G7","绿色"),("B8","2026-12-21"),("C8","下周计划"));
+                    ("E6","带上评审材料"),("B7","2026-12-17"),("F7","绿色"),("B8","2026-12-21"),("C8","下周计划"));
                 Runner.Wait(()=>todos.Items.Count==1);
                 Runner.Render(panel,"saved-todo");
-                Expect(todos.Items.Single().VersionName=="示例 1.0" && Has(panel,"测试周会") &&
+                var meeting=todos.Items.Single();
+                Expect(meeting.VersionName=="示例 1.0" && meeting.Note=="带上评审材料" && meeting.Owner=="" &&
+                    Has(panel,"测试周会") && ButtonFor(panel,"查看节点详情 测试周会").IsEnabled &&
                     !Has(panel,"下周计划"),"only tasks this week, including version-linked tasks");
+                var tip=DesktopPage.TaskTipContent(meeting);
+                tip.Measure(new Size(tip.Width,double.PositiveInfinity));
+                tip.Height=Math.Ceiling(tip.DesiredSize.Height);
+                Runner.Render(tip,"todo-info");
+                Expect(Has(tip,meeting.Title) && Has(tip,meeting.Note) && Has(tip,meeting.VersionName),"task tip fields");
+                Expect(!Find<Button>(tip).Any() && !todos.Done(meeting),"task details have no action buttons");
+                var height=panel.Height;
+                Click(panel,"剩余工作节点");
+                Expect(Has(panel,"下周计划") && Has(panel,"1 项未完成") && !Has(panel,"测试周会") &&
+                    !Find<Button>(panel).Any(b=>AutomationProperties.GetName(b).StartsWith("查看节点详情 ")) &&
+                    panel.Height==height,"switch tabs without moving the calendar, plain task has no details");
+                Click(panel,"本周工作节点");
                 void CheckVersionCountdown()
                 {
                     var next=Find<TextBlock>(ButtonFor(panel,"下个节点")).ToList();

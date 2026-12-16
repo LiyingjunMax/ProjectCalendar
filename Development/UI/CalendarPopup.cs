@@ -244,7 +244,7 @@ namespace ProjectCalendar.UI
                 var first=new DockPanel();
                 first.Children.Add(Dot(Tint(item.Kind),6).Space(1,0,8));
                 first.Children.Add(title);
-                var details=string.Join("   ·   ",new[] {SourceLabel(item),item.VersionName,item.Owner,item.Note}.Where(x=>!string.IsNullOrWhiteSpace(x)));
+                var details=string.Join("   ·   ",new[] {SourceLabel(item),item.VersionName,item.Kind==MilestoneKind.Custom ? null : item.Owner,item.Note}.Where(x=>!string.IsNullOrWhiteSpace(x)));
                 var block=Column(first);
                 if(details.Length>0) {
                     var sub=Text(details,12.5,Muted);
@@ -337,7 +337,7 @@ namespace ProjectCalendar.UI
                 if(app.Todos.Done(item)) caption="已完成";
                 else if(item.Date>today) caption="还有 "+caption;
                 if(!item.IsStage) caption=SourceLabel(item)+"   ·   "+caption;
-                if(!string.IsNullOrEmpty(item.Owner)) caption+="   ·   "+item.Owner;
+                if(item.Kind!=MilestoneKind.Custom && !string.IsNullOrEmpty(item.Owner)) caption+="   ·   "+item.Owner;
                 var text=Column(name,Text(caption,12,Muted).Space(0,3));
                 text.VerticalAlignment=VerticalAlignment.Center;
                 var date=Text(item.Date.ToString("MM/dd  ")+Week(item.Date),13.5,Soft);

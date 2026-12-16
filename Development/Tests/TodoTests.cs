@@ -19,15 +19,17 @@ namespace ProjectCalendar.Tests
             try
             {
                 TestWeek(storage);
+                TestRemaining(storage);
                 TestPersistence(storage);
                 TestFailedWrite(storage);
                 File.WriteAllText(storage, "");
                 var empty = new WeeklyTodos(storage);
                 empty.Sync(null, null, DateTime.Today);
-                Check(empty.Items.Count == 0 && empty.DoneCount == 0 && !empty.Done(null), "empty state");
+                Check(empty.Items.Count == 0 && empty.Remaining.Count == 0 && empty.DoneCount == 0 &&
+                    !empty.Done(null), "empty state");
             }
             finally { File.Delete(storage); }
-            Console.WriteLine("OK  Weekly todo boundaries, identity, persistence and rollback");
+            Console.WriteLine("OK  Weekly and upcoming todo boundaries, sorting, undo, persistence and rollback");
         }
 
         private static readonly DateTime Monday = new DateTime(2026, 12, 28);
@@ -59,6 +61,35 @@ namespace ProjectCalendar.Tests
             Check(!File.Exists(storage), "stale task ignored");
             todos.Sync("Weekly.xlsx", schedule, Monday.AddSeconds(-1));
             Check(todos.Items.Single() == prior, "previous Sunday");
+        }
+
+        private static void TestRemaining(string storage)
+        {
+            const string path = "Upcoming.xlsx";
+            var current = TaskAt(6, "本周日");
+            var first = TaskAt(7, "下周一");
+            var second = TaskAt(7, "同日第二项");
+            var later = TaskAt(35, "下月");
+            var schedule = Sheet(later, current, first, TaskAt(-1, "已过期"), TaskAt(10, " "),
+                new Milestone(Monday.AddDays(8), "团建日", MilestoneKind.Team, ""),
+                new Milestone(Monday.AddDays(9), "正式上线", MilestoneKind.Release, "示例 1.0"), second);
+            var todos = new WeeklyTodos(storage);
+            todos.Sync(path, schedule, Monday.AddDays(7).AddTicks(-1));
+            Check(todos.Items.Single() == current && todos.Remaining.SequenceEqual(new[] { first, second, later }),
+                "future personal tasks only, chronological and stable for tied dates");
+            todos.Toggle(first);
+            Check(todos.Done(first) && todos.DoneCount == 0 && todos.Remaining.SequenceEqual(new[] { second, later }),
+                "completing ahead of time hides the task without changing weekly progress");
+            var reopened = new WeeklyTodos(storage);
+            reopened.Sync(path, schedule, Monday);
+            Check(reopened.Remaining.SequenceEqual(new[] { second, later }), "future completion survives restart");
+            reopened.Sync(path, schedule, Monday.AddDays(7));
+            Check(reopened.Items.SequenceEqual(new[] { first, second }) && reopened.DoneCount == 1 &&
+                reopened.Done(first) && reopened.Remaining.Single() == later, "advance completion follows week rollover");
+            reopened.Sync(path, schedule, Monday);
+            reopened.Toggle(first);
+            Check(!reopened.Done(first) && reopened.Remaining.SequenceEqual(new[] { first, second, later }),
+                "undo restores date order");
         }
 
         private static void TestPersistence(string storage)

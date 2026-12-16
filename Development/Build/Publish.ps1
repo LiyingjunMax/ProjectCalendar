@@ -61,6 +61,7 @@ try {
     $paths = @(
         '.gitattributes','.gitignore','README.md','CHANGELOG.md','build.ps1',
         'docs\images\desktop.png','docs\images\overview.png','docs\images\tray.png','docs\images\styles.png',
+        'docs\images\todo-remaining.png','docs\images\todo-info.png',
         'Development\README.md','Development\使用说明.txt','Development\OpenXml-LICENSE.txt',
         'Development\ProjectCalendar.csproj','Development\App\*.cs','Development\App\app.manifest',
         'Development\Assets\Calendar.ico','Development\Build\*.ps1','Development\Core\*.cs',
@@ -78,6 +79,7 @@ try {
     $pictures = @{
         'glass-light'='浅色壁纸深色文字'; 'colors'='日期底色示例'; 'popup'='托盘月历'
         'current'='桌面版本日历'; 'styles'='桌面风格对比'; 'versions'='托盘版本排期'
+        'todo-remaining'='剩余工作节点'; 'todo-info'='个人节点详情'
         'todo-three'='本周待办'; 'settings'='托盘设置'; 'holiday-90'='跳转假期与返回今天'
         'tray-holiday'='托盘假期'; 'today-90'='桌面今日预览'; 'holiday-line'='假期倒计时'
         'desktop-mono-90'='等宽风格预览'; 'tray-festival'='节日节气颜色'

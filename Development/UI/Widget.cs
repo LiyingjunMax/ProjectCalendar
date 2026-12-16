@@ -69,8 +69,7 @@ namespace ProjectCalendar.UI
         {
             data=model;
             preferences=pref;
-            todos=weekly;
-            if(today!=day || todoPage>=PageCount) todoPage=0;
+            PrepareTasks(weekly,day);
             ink=new DesktopInk(pref.DarkText,pref.Style);
             warning=!string.IsNullOrWhiteSpace(error);
             current=data.Current(day) ?? data.Versions.Where(v=>v.Start>day).OrderBy(v=>v.Start).FirstOrDefault()
@@ -94,6 +93,7 @@ namespace ProjectCalendar.UI
 
         private void Draw()
         {
+            CloseTaskTip();
             version=data.Versions.FirstOrDefault(v=>v.Name==versionName) ?? current;
             if(version==current) versionName=null;
             var next=version?.NextStage(today);

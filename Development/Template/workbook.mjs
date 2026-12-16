@@ -7,6 +7,7 @@ const ink = '#233B50'
 const blue = '#336B87'
 const field = '#FFF7DB'
 const optional = '#FFFCF1'
+const sampleVersion = '示例 1.0'
 const issue = {fill:'#FCE5DE',font:{bold:true,color:'#A83422'}}
 const dateColors = {
   '橙色':'#FFE3C1', '蓝色':'#D7E9FF', '青色':'#CCF1F1', '红色':'#FFD9D7',
@@ -22,23 +23,27 @@ const versions = {
   hints:['每行一个版本，名称须唯一。','请填版本名称、开始日期和正式上线日期。','美术截止、切分支、开灰度可稍后补填。',
          '日历自动计算版本周期和可用工作日。','工期包含开始日，不含正式上线当天。'],
 }
-const nodeHints = [
-  '同一天有多个节点时，每个节点填一行。','所属版本选填，名称须与团队排期一致。',
+const sameDayHint = '同一天有多个节点时，每个节点填一行。'
+const colorHints = [
   '只想标记某一天，只填日期和日期底色即可。','底色留空时，日历自动配色。',
   '选择“无底色”可取消当天的底色。','也可输入六位色值，例如 #2D79E6。',
 ]
 const nodes = {
   isNodeSheet:true,
-  name:'其他节点', title:'日常工作节点', last:'G', note:'I', count:1000,
-  headers:['日期','节点名称','所属版本','负责人','备注','日期底色'],
-  widths:[18,23,17,13,24,14], required:['B','C'], dates:'B:B',
-  hints:['记录节点时，填写日期和节点名称。', ...nodeHints],
+  name:'其他节点', title:'日常工作节点', last:'F', remarks:'E', note:'H', count:1000,
+  headers:['日期','节点名称','所属版本','备注','日期底色'],
+  widths:[18,36,19,27,14], required:['B','C'], dates:'B:B',
+  hints:['记录节点时，填写日期和节点名称。', sameDayHint,
+         '所属版本可留空，或下拉选择团队版本。','填了版本或备注，点待办行末叹号即可查看。', ...colorHints],
 }
 const teamNodes = {
   ...nodes,
-  name:'自定义节点', title:'团队共享节点',
+  name:'自定义节点', title:'团队共享节点', last:'G', remarks:'F', note:'I',
+  headers:['日期','节点名称','所属版本','负责人','备注','日期底色'],
+  widths:[18,23,17,13,24,14],
   hints:['填写日期和节点名称，例如“团建日”。','这里只记录团队活动，不改变上下班安排。',
-         '团队活动不会加入个人待办。', ...nodeHints],
+         '团队活动不会加入个人待办。', sameDayHint, '所属版本选填，名称须与团队排期一致。',
+         ...colorHints],
 }
 const shifts = {
   name:'休假调班', title:'公司出勤调整', last:'D', note:'F', count:500,
@@ -69,7 +74,7 @@ function addSheet(book, spec) {
     const range=cells(col+'6:'+col+end)
     range.format.fill=field
     const missing = spec.isNodeSheet && col==='C'
-      ? 'AND(C6="",OR(COUNTA(D6:F6)>0,AND(B6<>"",G6="")))'
+      ? `AND(C6="",OR(COUNTA(D6:${spec.remarks}6)>0,AND(B6<>"",${last}6="")))`
       : 'AND(COUNTA($B6:$'+last+'6)>0,'+col+'6="")'
     range.conditionalFormats.addCustom(missing,issue)
   }
@@ -109,17 +114,20 @@ function addSheet(book, spec) {
     cells('B6:B'+end).setNumberFormat('@')
     cells('B6:B'+end).conditionalFormats.addCustom('AND(B6<>"",SUMPRODUCT(--EXACT($B$6:$B$'+end+',B6))>1)',issue)
     cells('G6:G'+end).conditionalFormats.addCustom('AND(C6<>"",G6<>"",G6<C6)',issue)
-    cells('B6:G6').values=[['示例 1.0',excelDate('2026-12-11'),excelDate('2027-01-08'),
+    cells('B6:G6').values=[[sampleVersion,excelDate('2026-12-11'),excelDate('2027-01-08'),
       excelDate('2027-01-13'),excelDate('2027-01-18'),excelDate('2027-01-22')]]
   } else if (spec.isNodeSheet) {
     cells('D6:D'+end).setNumberFormat('@')
-    const colorColumn=cells('G6:G'+end)
+    if (spec===nodes) {
+      cells('D6:D'+end).dataValidation={allowBlank:true,rule:{type:'list',formula1:'ProjectCalendarVersions'}}
+    }
+    const colorColumn=cells(last+'6:'+last+end)
     colorColumn.setNumberFormat('@')
     colorColumn.format.horizontalAlignment='center'
     // The app also accepts #RRGGBB. Keep the dropdown advisory, not blocking.
     colorColumn.dataValidation={allowBlank:true,rule:{type:'list',values:Object.keys(dateColors)}}
     for(const [label,fill] of Object.entries(dateColors)) {
-      colorColumn.conditionalFormats.addCustom('G6="'+label+'"',{fill})
+      colorColumn.conditionalFormats.addCustom(last+'6="'+label+'"',{fill})
     }
   } else {
     validate(sheet,'C6:C'+end,{type:'list',values:['上班','休息']},'请选择上班或休息。')
@@ -133,6 +141,12 @@ function addSheet(book, spec) {
 async function writeWorkbook(filename, specs) {
   const book = Workbook.create()
   for (const spec of specs) addSheet(book, spec)
+  if (specs.includes(nodes)) {
+    const sample = book.worksheets.add('日历版本列表').getRange('A1')
+    sample.values = [[sampleVersion]]
+    sample.format.font = {name:font, size:10, color:ink}
+    sample.setNumberFormat('@')
+  }
   book.recalculate()
   for (const spec of specs) {
     const data=await book.inspect({kind:'table', range:spec.name+'!B5:'+spec.last+'7', include:'values,formulas',

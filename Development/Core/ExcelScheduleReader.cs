@@ -196,7 +196,10 @@ namespace ProjectCalendar.Core
                 if (columns.ContainsValue(title)) throw headerRecord.Error("表头「" + title + "」重复。");
                 columns.Add(Column(cell), title);
             }
-            string missing = fields.FirstOrDefault(f => !columns.ContainsValue(f));
+            // Legacy personal rows keep the owner in their saved completion key.
+            // New personal sheets omit the column. Team nodes still require it.
+            string missing = fields.FirstOrDefault(f => !columns.ContainsValue(f) &&
+                !(sheetName == PersonalNodes && f == "负责人"));
             if (missing != null) throw headerRecord.Error("缺少表头「" + missing + "」。");
 
             foreach (var row in rows)

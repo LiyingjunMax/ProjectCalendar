@@ -15,6 +15,8 @@ namespace ProjectCalendar
         internal readonly Preferences Prefs;
         internal readonly ScheduleStore Store=new ScheduleStore();
         internal readonly WeeklyTodos Todos=new WeeklyTodos();
+        private VersionListSync versionList;
+        internal string VersionNotice=>versionList?.Notice??"";
         private Widget widget;
         private DesktopHost desktop;
         private CalendarPopup popup;
@@ -48,6 +50,10 @@ namespace ProjectCalendar
             if(Prefs.ShowDesktop) widget.Show();
             CreateTray();
             Store.Changed+=Render;
+            versionList=new VersionListSync(Store,Prefs);
+            versionList.StatusChanged+=()=>{
+                if(popup.IsVisible) popup.Sync(Store.Data,today,Store.Error);
+            };
             Store.Observe(Prefs);
             redraw.Tick+=(s,e)=>{ redraw.Stop(); Redraw(); };
             midnight.Tick+=(s,e)=>CheckDate();
@@ -186,7 +192,7 @@ namespace ProjectCalendar
             Render();
         }
 
-        internal void OpenWorkbook(WorkbookKind kind)
+        internal async void OpenWorkbook(WorkbookKind kind)
         {
             string path=Prefs.Workbook(kind);
             if(!File.Exists(path))
@@ -196,6 +202,8 @@ namespace ProjectCalendar
             }
             try {
                 popup.Hide();
+                if(kind==WorkbookKind.Personal && versionList!=null) await versionList.Pending;
+                if(closing || path!=Prefs.Workbook(kind)) return;
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute=true });
             } catch(Exception e) { Report("请用 Excel 或 WPS 打开排期表。"+e.Message); }
         }
@@ -244,6 +252,7 @@ namespace ProjectCalendar
             closing=true;
             midnight.Stop();
             redraw.Stop();
+            versionList?.Dispose();
             Store.Dispose();
             if(tray!=null) {
                 tray.Visible=false;

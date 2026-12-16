@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -19,6 +19,11 @@ namespace ProjectCalendar
 
         internal IReadOnlyList<Milestone> Items { get; private set; } = Array.Empty<Milestone>();
         internal int DoneCount => Items.Count(Done);
+        internal IReadOnlyList<Milestone> Remaining { get; private set; } = Array.Empty<Milestone>();
+        private IReadOnlyList<Milestone> future = Array.Empty<Milestone>();
+
+        private void FilterRemaining() =>
+            Remaining = future.Where(item => !Done(item)).ToList().AsReadOnly();
 
         internal WeeklyTodos(string storageFile = null)
         {
@@ -35,17 +40,17 @@ namespace ProjectCalendar
         {
             DateTime monday = today.Date.AddDays(-(((int)today.DayOfWeek + 6) % 7));
             // Schedule already orders by day and preserves worksheet order among custom entries.
-            Items = (schedule ?? Schedule.Empty).Milestones.Where(m =>
-                m.Kind == MilestoneKind.Custom && !string.IsNullOrWhiteSpace(m.Title) &&
-                m.Date >= monday && (m.Date - monday).Days < 7).ToList().AsReadOnly();
+            var personal = (schedule ?? Schedule.Empty).Milestones.Where(m =>
+                m.Kind == MilestoneKind.Custom && !string.IsNullOrWhiteSpace(m.Title) && m.Date >= monday).ToList();
+            Items = personal.TakeWhile(m => (m.Date - monday).Days < 7).ToList().AsReadOnly();
+            future = personal.Skip(Items.Count).ToList().AsReadOnly();
             identities.Clear();
-            if (Items.Count == 0) return;
 
             string book = string.IsNullOrWhiteSpace(workbookPath) ? "" : Path.GetFullPath(workbookPath).ToUpperInvariant();
             var occurrences = new Dictionary<string, int>();
             using (var hash = SHA256.Create())
             {
-                foreach (var item in Items)
+                foreach (var item in personal)
                 {
                     // Identical rows have no source ID. Only these need their occurrence
                     // number, so unrelated insertions and sorting do not change other keys.
@@ -57,6 +62,7 @@ namespace ProjectCalendar
                     identities[item] = Convert.ToBase64String(hash.ComputeHash(bytes));
                 }
             }
+            FilterRemaining();
         }
 
         internal bool Done(Milestone item) =>
@@ -74,6 +80,7 @@ namespace ProjectCalendar
             else next.Add(key);
             Save(next);
             completed = next;
+            FilterRemaining();
         }
 
         private HashSet<string> Read()

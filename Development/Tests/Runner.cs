@@ -31,6 +31,7 @@ namespace ProjectCalendar.Tests
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 CoreTests.Run();
                 TodoTests.Run();
+                PersonalVersionListTests.Run();
                 Schedule Read(WorkbookKind kind) => ExcelScheduleReader.Load(Preferences.Template(kind),kind);
                 var model=Schedule.Merge(Read(WorkbookKind.Team),Read(WorkbookKind.Personal));
                 Require(model.Versions.Count==1 && model.Milestones.Count==4,"template contents");
