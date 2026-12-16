@@ -19,6 +19,7 @@ namespace ProjectCalendar.Tests
             try
             {
                 TestWeek(storage);
+                TestCarryover(storage);
                 TestRemaining(storage);
                 TestPersistence(storage);
                 TestFailedWrite(storage);
@@ -29,7 +30,7 @@ namespace ProjectCalendar.Tests
                     !empty.Done(null), "empty state");
             }
             finally { File.Delete(storage); }
-            Console.WriteLine("OK  Weekly and upcoming todo boundaries, sorting, undo, persistence and rollback");
+            Console.WriteLine("OK  Weekly, overdue and upcoming todos, sorting, undo, persistence and rollback");
         }
 
         private static readonly DateTime Monday = new DateTime(2026, 12, 28);
@@ -52,15 +53,52 @@ namespace ProjectCalendar.Tests
                 new Milestone(Monday, "美术", MilestoneKind.Art, "示例 1.0"));
             var todos = new WeeklyTodos(storage);
             todos.Sync("Weekly.xlsx", schedule, Monday);
-            Check(todos.Items.SequenceEqual(new[] { first, holiday, last }), "Monday to Sunday only, sorted");
+            Check(todos.Items.SequenceEqual(new[] { prior, first, holiday, last }), "unfinished work before Monday to Sunday");
             todos.Sync("Weekly.xlsx", schedule, Monday.AddDays(7).AddSeconds(-1));
-            Check(todos.Items.SequenceEqual(new[] { first, holiday, last }), "Sunday before midnight");
+            Check(todos.Items.SequenceEqual(new[] { prior, first, holiday, last }), "Sunday before midnight");
             todos.Sync("Weekly.xlsx", schedule, Monday.AddDays(7));
-            Check(todos.Items.Single() == next, "Monday rolls to next week");
-            todos.Toggle(last);
+            Check(todos.Items.SequenceEqual(new[] { prior, first, holiday, last, next }) && todos.Remaining.Count == 0 &&
+                todos.IsCarryover(last) && !todos.IsCarryover(next), "unfinished tasks carried over across New Year");
+            todos.Toggle(TaskAt(6, "周日"));
             Check(!File.Exists(storage), "stale task ignored");
             todos.Sync("Weekly.xlsx", schedule, Monday.AddSeconds(-1));
             Check(todos.Items.Single() == prior, "previous Sunday");
+        }
+
+        private static void TestCarryover(string storage)
+        {
+            const string path = "Carry.xlsx";
+            var older = TaskAt(-10, "归档清单");
+            var first = TaskAt(-1, "整理材料");
+            var duplicate = TaskAt(-1, "整理材料");
+            var current = TaskAt(0, "本周会议");
+            var next = TaskAt(7, "下周计划");
+            var schedule = Sheet(first, next, older, current, duplicate, TaskAt(-2, " "),
+                new Milestone(Monday.AddDays(-2), "团建", MilestoneKind.Team, ""),
+                new Milestone(Monday.AddDays(-2), "上线", MilestoneKind.Release, ""));
+            var todos = new WeeklyTodos(storage);
+            todos.Sync(path, schedule, Monday.AddDays(-1));
+            todos.Toggle(duplicate);
+            Check(todos.Items.SequenceEqual(new[] { older, first, duplicate }) && todos.DoneCount == 1,
+                "completion is visible until Monday");
+            todos.Sync(path, schedule, Monday);
+            Check(todos.Items.SequenceEqual(new[] { older, first, current }) && todos.DoneCount == 0 &&
+                todos.Remaining.Single() == next, "only unfinished older rows are carried, once per occurrence");
+            todos.Toggle(current);
+            todos.Toggle(older);
+            Check(todos.Items.SequenceEqual(new[] { first, current }) && todos.DoneCount == 1 && todos.Done(older),
+                "prior completion disappears and current completion remains");
+            todos.Toggle(older);
+            Check(todos.Items.SequenceEqual(new[] { older, first, current }), "undo restores original position");
+            todos.Toggle(older);
+            var reopened = new WeeklyTodos(storage);
+            reopened.Sync(path, schedule, Monday.AddDays(7));
+            Check(reopened.Items.SequenceEqual(new[] { first, next }) && reopened.Done(duplicate) &&
+                reopened.Done(older) && reopened.Done(current) && reopened.DoneCount == 0,
+                "prior completions stay hidden on restart and subsequent rollover");
+            reopened.Toggle(first);
+            reopened.Sync(path, schedule, Monday.AddDays(7));
+            Check(reopened.Items.Single() == next, "only current tasks after clearing carryover");
         }
 
         private static void TestRemaining(string storage)
@@ -70,12 +108,13 @@ namespace ProjectCalendar.Tests
             var first = TaskAt(7, "下周一");
             var second = TaskAt(7, "同日第二项");
             var later = TaskAt(35, "下月");
-            var schedule = Sheet(later, current, first, TaskAt(-1, "已过期"), TaskAt(10, " "),
+            var prior = TaskAt(-1, "已过期");
+            var schedule = Sheet(later, current, first, prior, TaskAt(10, " "),
                 new Milestone(Monday.AddDays(8), "团建日", MilestoneKind.Team, ""),
                 new Milestone(Monday.AddDays(9), "正式上线", MilestoneKind.Release, "示例 1.0"), second);
             var todos = new WeeklyTodos(storage);
             todos.Sync(path, schedule, Monday.AddDays(7).AddTicks(-1));
-            Check(todos.Items.Single() == current && todos.Remaining.SequenceEqual(new[] { first, second, later }),
+            Check(todos.Items.SequenceEqual(new[] { prior, current }) && todos.Remaining.SequenceEqual(new[] { first, second, later }),
                 "future personal tasks only, chronological and stable for tied dates");
             todos.Toggle(first);
             Check(todos.Done(first) && todos.DoneCount == 0 && todos.Remaining.SequenceEqual(new[] { second, later }),
@@ -84,7 +123,7 @@ namespace ProjectCalendar.Tests
             reopened.Sync(path, schedule, Monday);
             Check(reopened.Remaining.SequenceEqual(new[] { second, later }), "future completion survives restart");
             reopened.Sync(path, schedule, Monday.AddDays(7));
-            Check(reopened.Items.SequenceEqual(new[] { first, second }) && reopened.DoneCount == 1 &&
+            Check(reopened.Items.SequenceEqual(new[] { prior, current, first, second }) && reopened.DoneCount == 1 &&
                 reopened.Done(first) && reopened.Remaining.Single() == later, "advance completion follows week rollover");
             reopened.Sync(path, schedule, Monday);
             reopened.Toggle(first);
@@ -128,7 +167,7 @@ namespace ProjectCalendar.Tests
 
         private static void TestFailedWrite(string storage)
         {
-            var row = TaskAt(0, "锁定测试");
+            var row = TaskAt(-1, "锁定测试");
             var todos = new WeeklyTodos(storage);
             todos.Sync("Locked.xlsx", Sheet(row), Monday);
             var previous = File.ReadAllBytes(storage);
@@ -139,12 +178,13 @@ namespace ProjectCalendar.Tests
                 catch (IOException) { failed = true; }
                 catch (UnauthorizedAccessException) { failed = true; }
             }
-            Check(failed && !todos.Done(row) && todos.DoneCount == 0 && File.ReadAllBytes(storage).SequenceEqual(previous),
+            Check(failed && !todos.Done(row) && todos.Items.Single() == row && todos.DoneCount == 0 &&
+                File.ReadAllBytes(storage).SequenceEqual(previous),
                 "storage failure leaves memory and disk intact");
             Check(!Directory.EnumerateFiles(Path.GetDirectoryName(storage), Path.GetFileName(storage) + ".*.tmp").Any(),
                 "failed temporary write cleaned up");
             todos.Toggle(row);
-            Check(todos.Done(row), "retry after unlock");
+            Check(todos.Done(row) && todos.Items.Count == 0, "retry after unlock");
         }
     }
 }

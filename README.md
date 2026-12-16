@@ -4,7 +4,7 @@
 
 [发布记录](https://github.com/LiyingjunMax/ProjectCalendar/releases) · [团队排期模板](Development/Template/团队排期.xlsx) · [个人节点模板](Development/Template/个人节点.xlsx) · [使用说明](Development/使用说明.txt) · [更新日志](CHANGELOG.md) · [开发指南](Development/README.md)
 
-> **当前稳定版 [2.6.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.6.0)** 支持分开查看本周待办和下周起的未完成事项。个人表可下拉选择团队版本，在桌面点「！」即可查看版本和备注。
+> **当前稳定版 [2.6.1](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.6.1)** 会把上周及更早未完成的个人事项放在本周列表最前，日期标红。右键托盘图标可查看本机运行日志。
 >
 > 已使用两份 Excel 的用户可沿用原表。升级时请保留自己的工作簿，避免用压缩包里的示例表覆盖已有数据。
 >
@@ -16,7 +16,7 @@
 
 适用于 **Windows 10 22H2 或更高版本**，需要 .NET Framework 4.8。日历能直接读取 `.xlsx`，编辑排期时可用 Excel 或兼容软件。
 
-1. [下载 Windows 便携版 2.6.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/download/v2.6.0/ProjectCalendar-Windows.zip)，或[从源码构建](Development/README.md)。
+1. [下载 Windows 便携版 2.6.1](https://github.com/LiyingjunMax/ProjectCalendar/releases/download/v2.6.1/ProjectCalendar-Windows.zip)，或[从源码构建](Development/README.md)。
 2. 将整个压缩包解压到可写目录，双击 `项目日历.exe`。首次运行默认读取程序同目录下的两份工作簿。
 3. 点击任务栏通知区域的单色日历图标，在弹窗底部打开团队表或个人表。右键图标也能分别打开两份文件。编辑并保存后，日历通常在两秒内刷新。
 
@@ -92,10 +92,11 @@
 点击桌面底部的两个标题切换列表。两页都按日期从早到晚排列，同一天按表格行序显示。点事项名称可定位日期，超过三条时用箭头翻页。
 
 - **本周工作节点**显示本周一至周日的全部个人事项。勾选后保留删除线，再点方框可取消完成。
+- **跨周待办（2.6.1）** 将上周及更早未完成的个人事项按原日期排在本周列表最前。逾期日期标红，勾选后该项移出列表，点「撤销」可恢复最近移出的一项。
 - **剩余工作节点**只列出从下周一开始的未完成个人事项。勾选后该项移出列表，点「撤销」可恢复最近完成的一项。
 - 填了所属版本或备注的事项，行末会出现「！」按钮。点击可在小浮窗查看已填内容，点浮窗外即可关闭。
 
-[查看剩余工作节点示例](docs/images/todo-remaining.png) · [查看节点详情浮窗](docs/images/todo-info.png)
+[查看跨周待办示例](docs/images/todo-overdue.png) · [查看剩余工作节点示例](docs/images/todo-remaining.png) · [查看节点详情浮窗](docs/images/todo-info.png)
 
 ## 桌面与托盘
 
@@ -129,6 +130,12 @@
 - 已使用双表时，升级前先备份两份工作簿。从托盘退出后，将新版解压到另一目录，仅更新程序、DLL 和说明文件，保留现有工作簿及路径。
 - 日历独立监听两份文件。若其中一份读取失败，本次运行保留该表上次成功读取的数据，另一份仍可更新。按托盘提示修正文件并保存即可。
 - 日历在本机运行，不联网同步或主动提醒。设置和勾选状态分别保存在 `%LOCALAPPDATA%\ProjectCalendar` 下的 `settings.xml` 和 `todos.xml`。勾选不会写回 Excel。更换团队表路径不影响勾选，移动个人表或修改事项内容后，原勾选可能不再匹配。
+
+### 查看退出记录（2.6.1）
+
+右键托盘图标，选「打开日志文件夹」，查看 `%LOCALAPPDATA%\ProjectCalendar\Logs\calendar.log`。如果日历已退出，也可以直接在资源管理器中打开这个路径。上次运行缺少退出记录，单凭这一点无法判断是否崩溃。
+
+日志只保存在本机，记录启动、退出、系统会话结束请求和异常，不记录任务内容、备注或工作簿路径。
 
 ## 开发与第三方组件
 

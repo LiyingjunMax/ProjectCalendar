@@ -175,11 +175,56 @@ namespace ProjectCalendar.Tests
                 Expect(Has(sheet,"1 / 5 已完成"),"page count");
                 todos.Sync("preview.xlsx",schedule,Today.AddDays(7));
                 sheet=page.Build(schedule,Today.AddDays(7),prefs,"",todos);
-                Expect(sheet.Height==Widget.BaseHeight,"collapse next week");
+                Runner.Arrange(sheet);
+                Expect(Has(sheet,"0 / 4 已完成") && Has(sheet,"1/2"),"only unfinished tasks roll into next week");
+                Click(sheet,"下一页待办");
+                Expect(Has(sheet,"检查清单第2项") && !Has(sheet,"检查清单第3项"),"last page skips previous completion");
+                Click(sheet,"标记完成 检查清单第2项");
+                Expect(Has(sheet,"0 / 3 已完成") && Has(sheet,"确认设计素材清单") && !Has(sheet,"检查清单第2项"),
+                    "removing the last carryover on a page clamps pagination");
+                CheckCarryover(original,todos);
                 CheckRemainingTasks(original,todos);
             }
             finally { System.IO.File.Delete(path); }
             Console.WriteLine("OK  Desktop navigation, holiday, WPF todo actions, three styles");
+        }
+
+        private static void CheckCarryover(Schedule original,WeeklyTodos todos)
+        {
+            var prior=new Milestone(Today.AddDays(-2),"上周复盘",MilestoneKind.Custom,"示例 1.0");
+            var current=new Milestone(Today,"本周评审",MilestoneKind.Custom,"");
+            var future=new Milestone(Today.AddDays(6),"下周周会",MilestoneKind.Custom,"");
+            var schedule=new Schedule(original.Versions.ToList(),
+                original.Milestones.Concat(new[]{current,future,prior}).ToList(),new Dictionary<DateTime,DayInfo>());
+            todos.Sync("carryover.xlsx",schedule,Today);
+            foreach(bool dark in new[]{false,true})
+            {
+                var panel=Widget.Build(schedule,Today,new Preferences { DarkText=dark },"",todos);
+                if(dark) Runner.Arrange(panel);
+                else Runner.Render(panel,"todo-overdue");
+                var first=ButtonFor(panel,"跳转到 上周复盘");
+                var second=ButtonFor(panel,"跳转到 本周评审");
+                var date=Find<TextBlock>(first).Single(t=>t.Text.StartsWith("12/13",StringComparison.Ordinal));
+                var color=((SolidColorBrush)date.Foreground).Color;
+                Expect(first.TranslatePoint(new Point(),panel).Y<second.TranslatePoint(new Point(),panel).Y &&
+                    color.R>color.G+80 && color.R>color.B+80 && AutomationProperties.GetName(first).Contains("已逾期"),
+                    "overdue item is first with a red date for either wallpaper");
+                Expect(!AutomationProperties.GetName(second).Contains("已逾期"),"today is not overdue");
+                if(!dark) continue;
+                Click(panel,"标记完成 本周评审");
+                Click(panel,"标记完成 上周复盘");
+                Expect(Has(panel,"1 / 1 已完成") && Has(panel,"本周评审") && !Has(panel,"上周复盘"),
+                    "only prior completion is removed");
+                Click(panel,"剩余工作节点");
+                Expect(Has(panel,"下周周会") && !Has(panel,"撤销"),"no cross-tab undo");
+                Click(panel,"标记完成 下周周会");
+                Click(panel,"本周工作节点");
+                Click(panel,"撤销完成 上周复盘");
+                Expect(Has(panel,"上周复盘") && Has(panel,"1 / 2 已完成"),"undo restores the carried item");
+                Click(panel,"剩余工作节点");
+                Click(panel,"撤销完成 下周周会");
+                Expect(Has(panel,"下周周会"),"independent future undo");
+            }
         }
 
         private static void CheckRemainingTasks(Schedule original,WeeklyTodos todos)

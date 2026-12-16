@@ -15,6 +15,7 @@ namespace ProjectCalendar
         internal readonly Preferences Prefs;
         internal readonly ScheduleStore Store=new ScheduleStore();
         internal readonly WeeklyTodos Todos=new WeeklyTodos();
+        private readonly RunLog log;
         private VersionListSync versionList;
         internal string VersionNotice=>versionList?.Notice??"";
         private Widget widget;
@@ -28,7 +29,7 @@ namespace ProjectCalendar
         private bool closing;
         private bool saveWarning,monthSaveQueued;
 
-        internal Controller(Preferences prefs) { Prefs=prefs; }
+        internal Controller(Preferences prefs,RunLog runLog=null) { Prefs=prefs; log=runLog; }
 
         internal void Start()
         {
@@ -94,8 +95,10 @@ namespace ProjectCalendar
             menu.Items.Add(styleMenu);
             var start=menu.Items.Add("",null,(s,e)=>ToggleStartup());
             menu.Items.Add("设置",null,(s,e)=>ShowPage(CalendarPopup.Page.Settings));
+            menu.Items.Add("打开日志文件夹",null,(s,e)=>OpenLogs());
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("退出项目日历",null,(s,e)=>Application.Current.Dispatcher.BeginInvoke((Action)(()=>{
+                log?.Write("从托盘请求退出");
                 Dispose();
                 Application.Current.Shutdown();
             })));
@@ -127,6 +130,7 @@ namespace ProjectCalendar
         {
             try { Prefs.Save(); }
             catch(Exception e) {
+                if(!saveWarning) log?.Write("设置保存失败",e);
                 if(!saveWarning && !closing) { saveWarning=true; Report("无法保存本机设置。"+e.Message); }
             }
         }
@@ -159,6 +163,7 @@ namespace ProjectCalendar
         }
         internal void Display(bool show)
         {
+            log?.Write(show ? "显示桌面日历" : "隐藏桌面日历");
             Prefs.ShowDesktop=show;
             if(show) widget.Show();
             else widget.Hide();
@@ -206,6 +211,13 @@ namespace ProjectCalendar
                 if(closing || path!=Prefs.Workbook(kind)) return;
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute=true });
             } catch(Exception e) { Report("请用 Excel 或 WPS 打开排期表。"+e.Message); }
+        }
+        private void OpenLogs()
+        {
+            try {
+                Directory.CreateDirectory(log.Folder);
+                Process.Start(new ProcessStartInfo(log.Folder) { UseShellExecute=true });
+            } catch(Exception e) { Report("无法打开日志文件夹。"+e.Message); }
         }
         internal void OpenFolder(WorkbookKind kind)
         {

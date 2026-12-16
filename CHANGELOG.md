@@ -2,6 +2,11 @@
 
 [项目首页](README.md) · [开发指南](Development/README.md)
 
+## [2.6.1](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.6.1)
+
+- 上周及更早未完成的个人事项按原日期排在「本周工作节点」最前，逾期日期标红。勾选后移出列表，可撤销。本周事项完成后仍保留删除线，「剩余工作节点」的范围不变。
+- 右键托盘图标，选「打开日志文件夹」，可查看日历启动、退出、系统会话结束请求和异常记录。
+
 ## [2.6.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.6.0)
 
 - 桌面个人待办可以切换「本周工作节点」和「剩余工作节点」。本周页保留已完成的事项，剩余页按日期从早到晚列出下周一及以后的未完成事项。在剩余页勾选后可点「撤销」恢复最近完成的一项。

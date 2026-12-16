@@ -16,14 +16,22 @@ namespace ProjectCalendar
         private readonly string file;
         private readonly Dictionary<Milestone, string> identities = new Dictionary<Milestone, string>();
         private HashSet<string> completed;
+        private DateTime monday;
+        private IReadOnlyList<Milestone> throughSunday = Array.Empty<Milestone>();
+        private IReadOnlyList<Milestone> future = Array.Empty<Milestone>();
 
         internal IReadOnlyList<Milestone> Items { get; private set; } = Array.Empty<Milestone>();
         internal int DoneCount => Items.Count(Done);
         internal IReadOnlyList<Milestone> Remaining { get; private set; } = Array.Empty<Milestone>();
-        private IReadOnlyList<Milestone> future = Array.Empty<Milestone>();
 
-        private void FilterRemaining() =>
+        internal bool IsCarryover(Milestone item) => item.Date < monday;
+
+        private void FilterTasks()
+        {
+            // Keep the original date and identity as unfinished work crosses week boundaries.
+            Items = throughSunday.Where(item => !IsCarryover(item) || !Done(item)).ToList().AsReadOnly();
             Remaining = future.Where(item => !Done(item)).ToList().AsReadOnly();
+        }
 
         internal WeeklyTodos(string storageFile = null)
         {
@@ -38,12 +46,12 @@ namespace ProjectCalendar
 
         internal void Sync(string workbookPath, Schedule schedule, DateTime today)
         {
-            DateTime monday = today.Date.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+            monday = today.Date.AddDays(-(((int)today.DayOfWeek + 6) % 7));
             // Schedule already orders by day and preserves worksheet order among custom entries.
             var personal = (schedule ?? Schedule.Empty).Milestones.Where(m =>
-                m.Kind == MilestoneKind.Custom && !string.IsNullOrWhiteSpace(m.Title) && m.Date >= monday).ToList();
-            Items = personal.TakeWhile(m => (m.Date - monday).Days < 7).ToList().AsReadOnly();
-            future = personal.Skip(Items.Count).ToList().AsReadOnly();
+                m.Kind == MilestoneKind.Custom && !string.IsNullOrWhiteSpace(m.Title)).ToList();
+            throughSunday = personal.TakeWhile(m => (m.Date - monday).Days < 7).ToList().AsReadOnly();
+            future = personal.Skip(throughSunday.Count).ToList().AsReadOnly();
             identities.Clear();
 
             string book = string.IsNullOrWhiteSpace(workbookPath) ? "" : Path.GetFullPath(workbookPath).ToUpperInvariant();
@@ -62,7 +70,7 @@ namespace ProjectCalendar
                     identities[item] = Convert.ToBase64String(hash.ComputeHash(bytes));
                 }
             }
-            FilterRemaining();
+            FilterTasks();
         }
 
         internal bool Done(Milestone item) =>
@@ -80,7 +88,7 @@ namespace ProjectCalendar
             else next.Add(key);
             Save(next);
             completed = next;
-            FilterRemaining();
+            FilterTasks();
         }
 
         private HashSet<string> Read()

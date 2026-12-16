@@ -30,6 +30,7 @@ namespace ProjectCalendar.Tests
                 var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 CoreTests.Run();
+                RunLogTests.Run();
                 TodoTests.Run();
                 PersonalVersionListTests.Run();
                 Schedule Read(WorkbookKind kind) => ExcelScheduleReader.Load(Preferences.Template(kind),kind);

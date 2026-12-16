@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using ProjectCalendar.Core;
 using ProjectCalendar.Native;
@@ -18,7 +19,8 @@ namespace ProjectCalendar.UI
         private WeeklyTodos todos;
         private int todoPage;
         private bool todoError,showRemaining;
-        private Milestone lastFinished;
+        private Milestone lastCarryover,lastFuture;
+        private Milestone UndoItem=>showRemaining ? lastFuture : lastCarryover;
         private Popup taskTip;
         private IReadOnlyList<Milestone> ActiveTasks=>showRemaining ? todos.Remaining : todos.Items;
         private int TodoRows { get; set; }
@@ -35,12 +37,13 @@ namespace ProjectCalendar.UI
             {
                 todoPage=0;
                 showRemaining=TodoRows>0 && weekly.Items.Count==0;
-                lastFinished=null;
+                lastCarryover=lastFuture=null;
                 todoError=false;
             }
             if(TodoRows==0) return;
-            if(!todos.Done(lastFinished)) lastFinished=null;
-            if(ActiveTasks.Count==0 && lastFinished==null) showRemaining=weekly.Items.Count==0;
+            if(!todos.Done(lastCarryover)) lastCarryover=null;
+            if(!todos.Done(lastFuture)) lastFuture=null;
+            if(ActiveTasks.Count==0 && UndoItem==null) showRemaining=weekly.Items.Count==0;
             todoPage=Math.Min(todoPage,PageCount-1);
         }
 
@@ -61,7 +64,7 @@ namespace ProjectCalendar.UI
                 Draw();
             },31);
             tab.Padding=new Thickness(0);
-            tab.ToolTip=remaining ? "下周一及以后的未完成个人节点" : "本周一至周日的个人节点";
+            tab.ToolTip=remaining ? "下周一及以后的未完成个人节点" : "本周之前未完成的个人节点排在最前面";
             return tab;
         }
 
@@ -70,16 +73,19 @@ namespace ProjectCalendar.UI
             var tabs=Row(TaskTab(false),TaskTab(true).Space(14));
             var actions=Row();
             if(todoError) actions.Children.Add(ink.Type("保存失败，请重试",12,ink.Warn));
-            else if(!showRemaining) actions.Children.Add(ink.Type(todos.DoneCount+" / "+todos.Items.Count+" 已完成",12,ink.Quiet));
             else
             {
-                if(lastFinished!=null)
+                var restore=UndoItem;
+                if(restore!=null)
                 {
-                    var restore=lastFinished;
                     actions.Children.Add(Control(ink.Type("撤销",12,ink.Accent),"撤销完成 "+restore.Title,
                         ()=>ToggleTask(restore),28,37).Space(0,0,5));
                 }
-                actions.Children.Add(ink.Type(todos.Remaining.Count+" 项未完成",12,ink.Quiet));
+                if(ActiveTasks.Count>0)
+                {
+                    var count=showRemaining ? todos.Remaining.Count+" 项未完成" : todos.DoneCount+" / "+todos.Items.Count+" 已完成";
+                    actions.Children.Add(ink.Type(count,12,ink.Quiet));
+                }
             }
             if(PageCount>1)
             {
@@ -104,7 +110,8 @@ namespace ProjectCalendar.UI
             try
             {
                 todos.Toggle(item);
-                if(showRemaining) lastFinished=todos.Done(item) ? item : null;
+                if(showRemaining) lastFuture=todos.Done(item) ? item : null;
+                else if(todos.IsCarryover(item)) lastCarryover=todos.Done(item) ? item : null;
                 todoPage=Math.Min(todoPage,PageCount-1);
                 todoError=false;
             }
@@ -130,11 +137,13 @@ namespace ProjectCalendar.UI
             var toggle=Control(check,(done ? "取消完成 " : "标记完成 ")+item.Title,()=>ToggleTask(item),30,31);
             var name=ink.Type(item.Title,13.5,ink.Main);
             if(done) name.TextDecorations=TextDecorations.Strikethrough;
+            bool overdue=item.Date<today && !done;
+            string overdueColor=ink.Dark ? "#B61F30" : "#FF7979";
             var when=ink.Type(item.Date.ToString("MM/dd  ")+Week(item.Date),12.5,
-                item.Date==today ? ink.Accent : item.Date<today && !done ? ink.Warn : ink.Sub,item.Date==today);
+                overdue ? overdueColor : item.Date==today ? ink.Accent : ink.Sub,overdue || item.Date==today);
             var info=Pair(name.Space(4,0,7),when,30);
             if(done) info.Opacity=.58;
-            var jump=Control(info,"跳转到 "+item.Title+"  "+item.Date.ToString("yyyy年M月d日"),()=>GoTo(item.Date),30);
+            var jump=Control(info,"跳转到 "+item.Title+"  "+item.Date.ToString("yyyy年M月d日")+(overdue ? "  已逾期" : ""),()=>GoTo(item.Date),30);
             jump.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             var row=new DockPanel { Height=31 };
             row.Children.Add(toggle);
@@ -214,9 +223,13 @@ namespace ProjectCalendar.UI
                 bool down=IsPressed();
                 bool started=down && !pressed;
                 pressed=down;
-                if(!started || !card.IsVisible || !WindowApi.GetCursorPos(out var point)) return;
-                var local=card.PointFromScreen(new Point(point.X,point.Y));
-                if(!new Rect(card.RenderSize).Contains(local)) tip.IsOpen=false;
+                if(!started || !tip.IsOpen || !card.IsVisible) return;
+                // The popup can detach from WPF before the last timer tick.
+                var source=PresentationSource.FromVisual(card) as HwndSource;
+                if(source==null || source.IsDisposed || !WindowApi.GetWindowRect(source.Handle,out var rect) ||
+                    !WindowApi.GetCursorPos(out var point)) return;
+                if(point.X<rect.Left || point.X>=rect.Right || point.Y<rect.Top || point.Y>=rect.Bottom)
+                    tip.IsOpen=false;
             };
             tip.Opened+=(s,e)=>outside.Start();
             tip.Closed+=(s,e)=>{
