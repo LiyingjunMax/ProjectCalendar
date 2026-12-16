@@ -4,7 +4,7 @@
 
 工程文件为 [ProjectCalendar.csproj](ProjectCalendar.csproj)，使用 C# 7.3、WPF 和 .NET Framework 4.8。以下 PowerShell 命令均从**仓库根目录**运行，根目录下应能看到 `build.ps1` 和 `Development`。
 
-`main` 分支保存源码和模板，`release` 分支保存 Windows 运行文件。要复现 2.3.0 正式版，请使用 [v2.3.0 标签对应的源码](https://github.com/LiyingjunMax/ProjectCalendar/tree/v2.3.0)。
+`main` 分支保存源码和模板，`release` 分支保存 Windows 运行文件。当前稳定版是 [2.4.0](https://github.com/LiyingjunMax/ProjectCalendar/tree/v2.4.0)。
 
 ## 获取与构建
 
@@ -43,14 +43,16 @@ Set-Location -LiteralPath .\ProjectCalendar
 
 | 工作簿 | 允许的业务工作表 | 提供的数据 |
 | --- | --- | --- |
-| [团队排期.xlsx](Template/团队排期.xlsx) | 版本排期、休假调班 | 版本起止日期、四个发布节点、出勤调整 |
+| [团队排期.xlsx](Template/团队排期.xlsx) | 版本排期、休假调班、自定义节点（可选） | 版本起止日期、四个发布节点、出勤调整、团队活动和底色 |
 | [个人节点.xlsx](Template/个人节点.xlsx) | 其他节点 | 个人事项、所属版本、日期底色 |
 
-[Preferences](App/Preferences.cs) 分别保存两条路径，默认指向程序目录。选择文件时先按角色校验工作簿，成功后才更换路径。两项不能使用同一文件，也不能将旧版三页合表选作任何一项。迁移方法见[旧表迁移](../README.md#旧表迁移)。
+[Preferences](App/Preferences.cs) 分别保存两条路径，默认指向程序目录。选择文件时先按角色校验工作簿，成功后才更换路径。两项不能使用同一文件。团队表可有两页或三页，但不得混入个人页「其他节点」。2.2.0 及更早的合表需先按[旧表迁移](../README.md#旧表迁移)分开。
 
 [ScheduleStore](App/ScheduleStore.cs) 独立跟踪两份文件的变化，并用定时检查处理替换保存。一份文件读取失败时，保留它在本次运行中的最近有效快照，另一份照常更新。团队使用 SVN 时只需选择本地工作副本中的团队表。日历不执行检出、更新、提交等操作，构建和运行均不依赖 SVN 客户端。
 
-[Schedule.Merge](Core/Schedule.cs) 用团队表的版本、出勤规则和个人表的事项、底色重建视图。个人事项的「所属版本」按名称与团队版本匹配，不使用 Excel 跨工作簿链接。匹配失败的事项仍按日期展示。合并结果仅在内存中使用。
+[Schedule.Merge](Core/Schedule.cs) 在内存中合并版本、出勤规则、团队活动和个人事项。同日节点全部保留。「所属版本」按名称匹配，匹配后显示在托盘的版本列表中，未匹配的事项仍按日期展示。团队活动不参与四个版本节点的倒计时、个人待办或出勤计算。
+
+两张节点页各自取同一天最后一次明确指定的底色。显示时依次使用个人指定、团队指定、自动配色。「无底色」也算明确指定。团队自定义节点默认粉色，个人节点默认紫色。
 
 [WeeklyTodos](App/WeeklyTodos.cs) 根据个人表路径、节点日期、名称、所属版本、负责人、备注和重复次序识别事项。单独修改日期底色或切换团队表路径会保留勾选。测试请使用临时副本，避免碰到个人工作簿和本机状态文件。
 
@@ -58,13 +60,14 @@ Set-Location -LiteralPath .\ProjectCalendar
 
 - `-Test` 使用临时文件模拟保存、损坏、恢复和文件替换。WPF 渲染图输出到 `Development\bin\Test\preview`。修改布局后检查缩放边界、浅色壁纸、日期圈选和待办翻页。
 - 验收双表时，在临时目录交换选择团队表和个人表，再尝试旧合表，确认失败后路径不变。让一份文件暂时无法读取，修改另一份，检查其数据能更新。恢复异常文件后，确认两个视图重新显示最新内容。改变团队表路径时核对个人待办的勾选。
+- 验证团队活动时，先载入旧两页团队表，再从新模板单独复制「自定义节点」页。填写团建日、备注和所属版本，与个人事项安排在同一天。检查托盘详情、版本列表和底色优先级，确认个人待办数量、版本倒计时和工作日数不因团建日而改变。
 - 检查单色日历托盘图标、右键菜单和弹窗底部的两个打开入口。设置顶部两项应能分别选择文件、打开工作簿、打开文件夹。桌面与托盘月历在浏览其他日期或月份时显示白底「回到今天」，返回后按钮隐藏。
 - 原生检查需要已登录的 Windows 图形桌面，独立于 `-Test` 和 `-Package`。运行时会短暂创建测试窗口。传入 `-Clear` 可测透明背景，`-Glass` 可测磨砂。两种光学测试都要求主屏缩放为 100%，磨砂测试还需 Windows 10 开启透明效果。
 - 更新假期时，在 [WorkCalendar.cs](Core/WorkCalendar.cs) 补充放假、调休和年份范围，并核对 [CoreTests.cs](Tests/CoreTests.cs) 的跨年、补班与公司覆盖用例。工作日区间包含起日，截止日不计。同步修改模板提示、首页与使用说明中的覆盖年份及数据来源。
 
 ## 维护模板
 
-构建和测试直接读取两份示例工作簿，无需安装 Excel、Python 或 Node.js。保留各工作表的第 5 行表头，从第 6 行写入示例值。团队表仅保留两页，个人表仅保留一页。变更列名时一并检查 [ExcelScheduleReader.cs](Core/ExcelScheduleReader.cs)、示例、测试断言和使用说明。
+构建和测试直接读取两份示例工作簿，无需安装 Excel、Python 或 Node.js。保留各工作表的第 5 行表头，从第 6 行写入示例值。团队「自定义节点」与个人「其他节点」的 B 至 G 列名称和顺序相同。旧两页团队表继续兼容，无需更改个人表。变更列名时一并检查 [ExcelScheduleReader.cs](Core/ExcelScheduleReader.cs)、示例、测试断言和使用说明。
 
 仅在需要从脚本重建模板时使用 [workbook.mjs](Template/workbook.mjs) 与 [build.py](Template/build.py)。生成器依赖配套的 Python、Node.js、`@oai/artifact-tool` 和电子表格校验工具。可通过 `CODEX_SPREADSHEET_TOOLS` 指定 `container_tools` 目录。使用该环境的 Python 从仓库根目录执行 `python .\Development\Template\build.py`，该命令会覆盖仓库内的两份示例工作簿。示例仅使用虚构数据。
 

@@ -2,6 +2,12 @@
 
 [项目首页](README.md) · [开发指南](Development/README.md)
 
+## [2.4.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.4.0)
+
+- 团队表新增可选的「自定义节点」页，列名和位置与个人表「其他节点」一致。可填写团建日等活动的名称、备注和日期底色。已有两页团队表可继续使用，需要时从新模板单独复制这一页即可，个人表无需改动。
+- 同日的团队活动和个人事项全部保留，默认分别为粉色和紫色。底色优先用个人指定，其次用团队指定，再按类型自动配色。每张表取当天最后一个非空的底色。
+- 关联版本的团队活动会出现在托盘的版本列表里，不替代四个常规节点的倒计时，不进入个人待办，也不影响出勤。活动当天若放假，请另填「休假调班」。
+
 ## [2.3.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.3.0)
 
 - 团队和个人分别使用两份 Excel。程序默认读取同目录下的 [团队排期.xlsx](Development/Template/团队排期.xlsx) 和 [个人节点.xlsx](Development/Template/个人节点.xlsx)。团队表只放「版本排期」「休假调班」，个人表只放「其他节点」。需要关联时，在个人表手填团队版本名称，无需跨工作簿链接。

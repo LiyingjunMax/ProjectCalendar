@@ -56,6 +56,7 @@ namespace ProjectCalendar.UI
                 case MilestoneKind.Branch: return Blue;
                 case MilestoneKind.Preview: return "#92D8C5";
                 case MilestoneKind.Release: return Red;
+                case MilestoneKind.Team: return "#F8ABCB";
                 default: return Violet;
             }
         }
@@ -212,10 +213,9 @@ namespace ProjectCalendar.UI
             int n=data.Workdays(day,target);
             return (data.IsEstimated(day,target) ? "约 " : "") + n + " 个工作日";
         }
-        internal static string StageName(Milestone m)
-        {
-            return m.Kind==MilestoneKind.Custom ? m.Title : StageName(m.Kind);
-        }
+        internal static string StageName(Milestone m) => m.IsStage ? StageName(m.Kind) : m.Title;
+        internal static string SourceLabel(Milestone m) =>
+            m.Kind==MilestoneKind.Team ? "团队" : m.Kind==MilestoneKind.Custom ? "个人" : "";
         internal static string StageName(MilestoneKind kind)
         {
             switch(kind)
@@ -224,6 +224,7 @@ namespace ProjectCalendar.UI
                 case MilestoneKind.Branch: return "切分支";
                 case MilestoneKind.Preview: return "开灰度";
                 case MilestoneKind.Release: return "正式上线";
+                case MilestoneKind.Team: return "团队节点";
                 default: return "其他节点";
             }
         }

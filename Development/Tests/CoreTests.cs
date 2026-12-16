@@ -29,6 +29,7 @@ namespace ProjectCalendar.Tests
                 TestBackgrounds(path);
                 TestErrors(path);
                 TestSplitWorkbooks(path);
+                TestTeamNodes(path);
                 TestSplitErrors(path);
             }
             finally
@@ -117,7 +118,7 @@ namespace ProjectCalendar.Tests
             Check(schedule.Versions.Count == 2 && schedule.Milestones.Count == 7, "总条数，忽略表外提示");
             Check(version.Name == "示例 1.0" && version.Start == new DateTime(2026, 12, 11)
                 && version.TotalDays == 42, "Excel 日期序列和版本周期");
-            Check(version.Milestones.Where(m => m.Kind != MilestoneKind.Custom).All(m => m.Note == ""),
+            Check(version.Milestones.Where(m => m.IsStage).All(m => m.Note == ""),
                 "旧版备注不复制到节点");
             Check(schedule.Current(day).Name == "1.20", "重叠版本与文本版本号");
             Check(schedule.Current(day.AddDays(1)).Name == "1.20" && schedule.Current(day.AddDays(2)) == version,
@@ -298,7 +299,8 @@ namespace ProjectCalendar.Tests
                 days.Append(Input(7, "2027-01-09", "上班"));
             }, kind: WorkbookKind.Team);
             var team = ExcelScheduleReader.Load(path, WorkbookKind.Team);
-            Check(team.Versions.Single().Milestones.Count == 4 && team.Milestones.Count == 4, "团队版本四阶段");
+            Check(team.Versions.Single().Milestones.Count == 4 && team.Milestones.Count == 4 && team.Milestones.All(m => m.IsStage),
+                "两页团队表仍可读取版本四阶段");
 
             Fixture(path, (versions, tasks, days) =>
             {
@@ -337,6 +339,80 @@ namespace ProjectCalendar.Tests
             Check(again.Milestones.Count == 7 && again.Versions.Single().Milestones.Count == 5 &&
                 team.Versions.Single().Milestones.Count == 4 && merged.Versions.Single().Milestones.Count == 5 &&
                 team.Background(art) == "" && personal.Versions.Count == 0, "重复合并不重复挂接，不修改任何已有快照");
+        }
+
+        private static void TestTeamNodes(string path)
+        {
+            Fixture(path, (v, t, d) =>
+            {
+                v.Append(Input(6, "Demo", "2027-01-04", "2027-01-08", "2027-01-13", "2027-01-18", "2027-01-22"));
+            }, kind: WorkbookKind.Team, teamNodes: nodes =>
+            {
+                nodes.Append(Input(6, "2027-01-05", "计划会", "demo", "设计组", "上午", "橙色"));
+                nodes.Append(Input(7, "2027-01-05", null, null, null, null, "#ab01Cd"));
+                nodes.Append(Input(8, "2027-01-05", "走查"));
+                nodes.Append(Input(9, "2027-01-08", "评审", "其他版本", null, null, "蓝色"));
+                nodes.Append(Input(10, "2027-01-09", null, null, null, null, "无底色"));
+                nodes.Append(Input(11, "2027-01-13", "备份", "DEMO"));
+                nodes.Append(Input(12, "2027-01-25", "复盘", "Demo"));
+                nodes.Append(Input(13, "2027-01-26", null, null, null, null, "红色"));
+            });
+            var team = ExcelScheduleReader.Load(path, WorkbookKind.Team);
+            var meeting = new DateTime(2027, 1, 5);
+            var art = new DateTime(2027, 1, 8);
+            var branch = new DateTime(2027, 1, 13);
+            var colorOnly = new DateTime(2027, 1, 26);
+            var version = team.Versions.Single();
+            Check(team.Milestones.Count == 9 && team.On(meeting).Count == 2 &&
+                team.On(meeting).All(m => m.Kind == MilestoneKind.Team && !m.IsStage) &&
+                team.On(meeting)[0].Owner == "设计组" && team.On(meeting)[0].Note == "上午", "团队节点与同日多行");
+            Check(team.Background(meeting) == "#AB01CD" && team.On(colorOnly).Count == 0 &&
+                team.Background(colorOnly) == "红色", "同表最后一次显式标色生效，纯底色不生成节点");
+            Check(version.Milestones.Count == 7 && version.Milestones.Any(m => m.Title == "计划会") &&
+                version.Milestones.All(m => m.Title != "评审" && m.Title != "走查") &&
+                team.On(art).Any(m => m.VersionName == "其他版本"), "关联团队活动，保留无版本和未知版本的活动");
+            Check(version.NextStage(meeting).Date == art && version.NextStage(branch).Kind == MilestoneKind.Branch &&
+                version.NextStage(version.Release.AddDays(1)) == null, "团队节点不改变版本倒计时");
+
+            Fixture(path, (v, tasks, d) =>
+            {
+                tasks.Append(Input(6, "2027-01-05", "计划会", "DEMO", "设计组", "上午", "绿色"));
+                tasks.Append(Input(7, "2027-01-08", "评审"));
+                tasks.Append(Input(8, "2027-01-09", null, null, null, null, "黄色"));
+                tasks.Append(Input(9, "2027-01-26", null, null, null, null, "无底色"));
+            }, kind: WorkbookKind.Personal);
+            var personal = ExcelScheduleReader.Load(path, WorkbookKind.Personal);
+            var merged = Schedule.Merge(team, personal);
+            var both = merged.Versions.Single();
+            Check(merged.On(meeting).Count == 3 && both.Milestones.Count == 8 &&
+                both.Milestones.Count(m => m.Title == "计划会") == 2 &&
+                both.Milestones.Count(m => m.Kind == MilestoneKind.Team) == 3 &&
+                both.Milestones.Count(m => m.Kind == MilestoneKind.Custom) == 1 &&
+                both.NextStage(meeting).Kind == MilestoneKind.Art, "团队和个人同名同日可并存，倒计时只看版本四阶段");
+            Check(merged.Background(meeting) == "绿色" && merged.Background(art) == "蓝色" &&
+                merged.Background(branch) == "" && merged.Background(colorOnly) == "无底色" &&
+                merged.Background(art.AddDays(1)) == "黄色", "个人显式底色优先，其次团队显式底色，最后自动标色");
+
+            var again = Schedule.Merge(merged, merged);
+            Check(again.Milestones.Count == 11 && again.Versions.Single().Milestones.Count == 8 &&
+                again.Background(meeting) == "绿色", "重复合并不重复挂接任一来源");
+            var restored = Schedule.Merge(again, Schedule.Empty);
+            Check(restored.Milestones.Count == 9 && restored.Versions.Single().Milestones.Count == 7 &&
+                restored.Background(meeting) == "#AB01CD" && restored.Background(colorOnly) == "红色" &&
+                restored.Background(art.AddDays(1)) == "无底色", "移除个人节点后恢复团队底色及关联");
+
+            Fixture(path, (v, t, d) => { }, kind: WorkbookKind.Team, teamNodes: nodes =>
+            {
+                nodes.GetFirstChild<Row>().Elements<Cell>().Last().Remove();
+                nodes.Append(Input(6, "2027-01-08", "团队周会"));
+            });
+            var standalone = ExcelScheduleReader.Load(path, WorkbookKind.Team);
+            Check(standalone.Versions.Count == 0 && standalone.Milestones.Single().Kind == MilestoneKind.Team &&
+                standalone.Background(art) == "", "团队表可只有自定义节点，兼容无日期底色列");
+            var switched = Schedule.Merge(standalone, merged);
+            Check(switched.Versions.Count == 0 && switched.Milestones.Count == 3 && switched.On(art).Count == 2 &&
+                switched.Background(art) == "" && switched.Background(meeting) == "绿色" &&
+                merged.Background(art) == "蓝色", "切换团队不遗留旧活动或旧底色，不改动已有快照");
         }
 
         private static void TestSplitErrors(string path)
@@ -388,6 +464,23 @@ namespace ProjectCalendar.Tests
             Reject(personal, "其他节点", "第 7 行", "节点名称");
             Fixture(path, (v, t, d) => t.Append(Input(8, "2027-01-05", null, null, null, null, "#XYZ")), kind: personal);
             Reject(personal, "其他节点", "第 8 行", "日期底色");
+
+            Fixture(path, (v, t, d) => { }, kind: personal,
+                editSheets: sheets => sheets.Elements<Sheet>().Last().State = SheetStateValues.Hidden,
+                teamNodes: nodes => { });
+            Reject(personal, "混合", "自定义节点", "其他节点");
+            Reject(team, "混合", "自定义节点", "其他节点");
+            void InvalidTeamNode(Action<SheetData> edit, int row, string detail)
+            {
+                Fixture(path, (v, t, d) => { }, kind: team, teamNodes: edit);
+                Reject(team, "自定义节点", "第 " + row + " 行", detail);
+            }
+            InvalidTeamNode(s => s.GetFirstChild<Row>().Elements<Cell>().First().Remove(), 5, "日期");
+            InvalidTeamNode(s => s.Append(Input(6, "2027-02-29", "周会")), 6, "日期无效");
+            InvalidTeamNode(s => s.Append(Input(7, 60, "周会")), 7, "日期无效");
+            InvalidTeamNode(s => s.Append(Input(8, null, null, null, null, null, "绿色")), 8, "日期");
+            InvalidTeamNode(s => s.Append(Input(9, "2027-01-05", null, "Demo", null, null, "绿色")), 9, "节点名称");
+            InvalidTeamNode(s => s.Append(Input(10, "2027-01-05", "例会", null, null, null, "#XYZ")), 10, "日期底色");
         }
 
         private static Row Input(uint index, params object[] values)
@@ -409,7 +502,7 @@ namespace ProjectCalendar.Tests
         }
 
         private static void Fixture(string path, Action<SheetData, SheetData, SheetData> populate, bool date1904 = false,
-            WorkbookKind? kind = null, Action<Sheets> editSheets = null)
+            WorkbookKind? kind = null, Action<Sheets> editSheets = null, Action<SheetData> teamNodes = null)
         {
             using (var file = new FileStream(path, FileMode.Create, FileAccess.ReadWrite,
                 FileShare.ReadWrite | FileShare.Delete))
@@ -434,6 +527,8 @@ namespace ProjectCalendar.Tests
                 var days = kind == WorkbookKind.Personal ? null : Table("休假调班", "日期", "类型", "名称");
                 if (kind == WorkbookKind.Personal) AddBackgroundHeader(tasks);
                 populate(versions, tasks, days);
+                if (teamNodes != null)
+                    teamNodes(Table("自定义节点", "日期", "节点名称", "所属版本", "负责人", "备注", "日期底色"));
                 editSheets?.Invoke(sheets);
             }
         }

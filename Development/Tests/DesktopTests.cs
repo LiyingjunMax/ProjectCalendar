@@ -272,6 +272,26 @@ namespace ProjectCalendar.Tests
             Runner.Render(line,"holiday-line");
         }
 
+        // Simulate an Excel or SVN replacement of a file in the temporary test folder.
+        private static void SaveNodes(string path,string sheet,params (string Address,string Value)[] writes)
+        {
+            System.IO.File.Copy(path,path+".tmp");
+            using(var doc=SpreadsheetDocument.Open(path+".tmp",true))
+            {
+                var book=doc.WorkbookPart;
+                var id=book.Workbook.Descendants<Sheet.Sheet>().Single(s=>s.Name.Value==sheet).Id.Value;
+                var cells=((WorksheetPart)book.GetPartById(id)).Worksheet.Descendants<Sheet.Cell>()
+                    .ToDictionary(c=>c.CellReference.Value);
+                foreach(var update in writes)
+                {
+                    var cell=cells[update.Address];
+                    cell.DataType=Sheet.CellValues.InlineString;
+                    cell.InlineString=new Sheet.InlineString(new Sheet.Text(update.Value));
+                }
+            }
+            System.IO.File.Replace(path+".tmp",path,null);
+        }
+
         internal static void TestWorkbookSave(ScheduleStore store,string path)
         {
             // Edit a scratch copy of the distributed workbook the way a spreadsheet
@@ -291,24 +311,8 @@ namespace ProjectCalendar.Tests
             {
                 Refresh();
                 Expect(panel.Height==Widget.BaseHeight,"scratch file starts empty");
-                System.IO.File.Copy(path,path+".tmp");
-                using(var doc=SpreadsheetDocument.Open(path+".tmp",true))
-                {
-                    var book=doc.WorkbookPart;
-                    var id=book.Workbook.Descendants<Sheet.Sheet>().Single(s=>s.Name.Value=="其他节点").Id.Value;
-                    var cells=((WorksheetPart)book.GetPartById(id)).Worksheet.Descendants<Sheet.Cell>()
-                        .ToDictionary(c=>c.CellReference.Value);
-                    void Write(string address,string value)
-                    {
-                        var cell=cells[address];
-                        cell.DataType=Sheet.CellValues.InlineString;
-                        cell.InlineString=new Sheet.InlineString(new Sheet.Text(value));
-                    }
-                    Write("B6","2026-12-16"); Write("C6","测试周会"); Write("D6","示例 1.0");
-                    Write("B7","2026-12-17"); Write("G7","绿色");
-                    Write("B8","2026-12-21"); Write("C8","下周计划");
-                }
-                System.IO.File.Replace(path+".tmp",path,null);
+                SaveNodes(path,"其他节点",("B6","2026-12-16"),("C6","测试周会"),("D6","示例 1.0"),
+                    ("B7","2026-12-17"),("G7","绿色"),("B8","2026-12-21"),("C8","下周计划"));
                 Runner.Wait(()=>todos.Items.Count==1);
                 Runner.Render(panel,"saved-todo");
                 Expect(todos.Items.Single().VersionName=="示例 1.0" && Has(panel,"测试周会") &&
@@ -340,6 +344,7 @@ namespace ProjectCalendar.Tests
                 Click(panel,"回到今天");
                 Click(panel,"下个节点");
                 Expect(Has(panel,"2027年1月") && DateRing("8").BorderThickness.Top>0,"version countdown jumps to art deadline");
+                Click(panel,"回到今天");
 
                 var customOnly=new Schedule(new List<ProjectVersion>(),
                     new List<Milestone> { new Milestone(Today.AddDays(1),"临时周会",MilestoneKind.Custom,"") },
@@ -357,12 +362,62 @@ namespace ProjectCalendar.Tests
                 System.IO.File.Replace(path+".tmp",path,null);
                 Runner.Wait(()=>todos.Items.Count==0);
                 Expect(panel.Height==Widget.BaseHeight && store.Error=="","collapse after save");
+                var team=store.Team.LastLoadedPath;
+                var friday=Today.AddDays(3);
+                SaveNodes(team,"自定义节点",("B6","2026-12-18"),("C6","团建日"),("D6","示例 1.0"),
+                    ("E6","行政组"),("F6","14:00 在大堂集合"));
+                Runner.Wait(()=>store.Data.On(friday).Any(m=>m.Kind==MilestoneKind.Team));
+                Runner.Render(panel,"team-only");
+                var tooltip=ButtonFor(panel,"选择2026年12月18日").ToolTip.ToString();
+                Expect(tooltip.Contains("团建日") && tooltip.Contains("团队") &&
+                    DateFill.Resolve(store.Data,friday) is SolidColorBrush,"team mark and day tooltip");
+                Expect(todos.Items.Count==0 && !Has(panel,"本周工作节点") && Has(panel,"剩余17个工作日") &&
+                    store.Data.Day(friday).IsWorkday,"team event is neither a todo, a release stage nor a holiday");
+                SaveNodes(path,"其他节点",("B6","2026-12-18"),("C6","提交周报"));
+                Runner.Wait(()=>store.Data.On(friday).Count==2);
+                Runner.Render(panel,"team-and-personal");
+                Expect(DateFill.Resolve(store.Data,friday) is LinearGradientBrush &&
+                    todos.Items.Single().Title=="提交周报","both sources visible, only personal task is checkable");
+                VerifyTeamAgenda(team,path);
+                SaveNodes(team,"自定义节点",("B6","无效日期"));
+                Runner.Wait(()=>store.Team.Error!="");
+                Expect(store.Team.Error.Contains("自定义节点") && store.Team.Error.Contains("第 6 行") &&
+                    store.Data.On(friday).Count==2,"bad team activity leaves the good snapshot visible");
+                System.IO.File.Copy(Preferences.Template(WorkbookKind.Team),team+".tmp");
+                System.IO.File.Replace(team+".tmp",team,null);
+                Runner.Wait(()=>store.Error=="" && store.Data.On(friday).Count==1);
+                Expect(store.Data.On(friday).Single().Title=="提交周报","team activity removal leaves personal item");
+                Console.WriteLine("OK  Team activity reload, same-day personal todo, rollback and removal");
                 Console.WriteLine("OK  XLSX save, custom milestone, date-only highlight, next week exclusion and collapse");
             }
             finally
             {
                 store.Changed-=Refresh;
                 System.IO.File.Delete(state);
+            }
+        }
+
+        private static void VerifyTeamAgenda(string team,string personal)
+        {
+            using(var controller=new Controller(new Preferences { TeamPath=team, PersonalPath=personal }))
+            {
+                controller.Store.Observe(controller.Prefs);
+                Runner.Wait(()=>controller.Store.LastRead.HasValue);
+                var popup=new CalendarPopup(controller);
+                try
+                {
+                    popup.Prepare(controller.Store.Data,Today,"",CalendarPopup.Page.Versions);
+                    Runner.Render(popup.Surface,"team-version");
+                    Expect(Find<TextBlock>(popup.Surface).Any(t=>PlainText(t)=="剩余17个工作日"),
+                        "version page sticks to next release stage");
+                    Click(popup.Surface,"查看 团建日 当天的安排");
+                    Runner.Render(popup.Surface,"team-agenda");
+                    var lines=Find<TextBlock>(popup.Surface).Select(PlainText).ToList();
+                    Expect(lines.Contains("团建日") && lines.Contains("提交周报") && lines.Contains("个人") &&
+                        lines.Any(x=>x.Contains("团队") && x.Contains("行政组") && x.Contains("大堂集合")),
+                        "tray differentiates both sources and shows organizer and note");
+                }
+                finally { popup.Close(); }
             }
         }
 

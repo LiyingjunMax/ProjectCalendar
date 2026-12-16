@@ -160,7 +160,7 @@ namespace ProjectCalendar.UI
         private Button NextNode(Milestone next,DateTime from,bool showVersion)
         {
             var date=next.Date.ToString(next.Date.Year==from.Year ? "M 月 d 日" : "yyyy.MM.dd");
-            var top=Text("下个节点    "+date+"  "+Week(next.Date),12,Muted);
+            var top=Text((next.IsStage ? "下个节点" : SourceLabel(next)+"节点")+"    "+date+"  "+Week(next.Date),12,Muted);
             var title=StageName(next);
             if(showVersion && !string.IsNullOrEmpty(next.VersionName)) title+="    "+next.VersionName;
             var color=Tint(next.Kind);
@@ -222,7 +222,7 @@ namespace ProjectCalendar.UI
                 var first=new DockPanel();
                 first.Children.Add(Dot(Tint(item.Kind),6).Space(1,0,8));
                 first.Children.Add(title);
-                var details=string.Join("   ·   ",new[] {item.VersionName,item.Owner,item.Note}.Where(x=>!string.IsNullOrWhiteSpace(x)));
+                var details=string.Join("   ·   ",new[] {SourceLabel(item),item.VersionName,item.Owner,item.Note}.Where(x=>!string.IsNullOrWhiteSpace(x)));
                 var block=Column(first);
                 if(details.Length>0) {
                     var sub=Text(details,12.5,Muted);
@@ -303,7 +303,7 @@ namespace ProjectCalendar.UI
             body.Children.Add(Pair(Text(Duration(data,v),13,Soft),Text(remaining,13,White),32).Space(0,0,0,9));
             if(data.IsEstimated(v.Start,v.Release))
                 body.Children.Add(Text("部分日期暂按双休计算",12,Amber).Space(0,0,0,10));
-            var next=app.Todos.Next(data,today,v);
+            var next=v.NextStage(today);
             if(next!=null) body.Children.Add(NextNode(next,today,false).Space(0,1,0,12));
             body.Children.Add(Pair(Text("版本节点",13,Soft),Text(v.Milestones.Count+" 项",12,Muted),32));
             body.Children.Add(Rule());
@@ -314,6 +314,7 @@ namespace ProjectCalendar.UI
                 var caption=Countdown(data,today,item.Date);
                 if(app.Todos.Done(item)) caption="已完成";
                 else if(item.Date>today) caption="还有 "+caption;
+                if(!item.IsStage) caption=SourceLabel(item)+"   ·   "+caption;
                 if(!string.IsNullOrEmpty(item.Owner)) caption+="   ·   "+item.Owner;
                 var text=Column(name,Text(caption,12,Muted).Space(0,3));
                 text.VerticalAlignment=VerticalAlignment.Center;

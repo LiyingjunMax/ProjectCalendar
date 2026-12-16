@@ -230,6 +230,7 @@ namespace ProjectCalendar.UI
                 case Core.MilestoneKind.Branch: return "#0757AF";
                 case Core.MilestoneKind.Preview: return "#00674F";
                 case Core.MilestoneKind.Release: return "#B61F30";
+                case Core.MilestoneKind.Team: return "#972853";
                 default: return "#672B96";
             }
         }

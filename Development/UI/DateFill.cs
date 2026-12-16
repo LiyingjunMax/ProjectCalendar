@@ -22,6 +22,7 @@ namespace ProjectCalendar.UI
                 case MilestoneKind.Branch: return "蓝色";
                 case MilestoneKind.Preview: return "青色";
                 case MilestoneKind.Release: return "红色";
+                case MilestoneKind.Team: return "粉色";
                 default: return "紫色";
             }
         }

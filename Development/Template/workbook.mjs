@@ -22,12 +22,23 @@ const versions = {
   hints:['每行一个版本，名称须唯一。','请填版本名称、开始日期和正式上线日期。','美术截止、切分支、开灰度可稍后补填。',
          '日历自动计算版本周期和可用工作日。','工期包含开始日，不含正式上线当天。'],
 }
+const nodeHints = [
+  '同一天有多个节点时，每个节点填一行。','所属版本选填，名称须与团队排期一致。',
+  '只想标记某一天，只填日期和日期底色即可。','底色留空时，日历自动配色。',
+  '选择“无底色”可取消当天的底色。','也可输入六位色值，例如 #2D79E6。',
+]
 const nodes = {
+  isNodeSheet:true,
   name:'其他节点', title:'日常工作节点', last:'G', note:'I', count:1000,
   headers:['日期','节点名称','所属版本','负责人','备注','日期底色'],
   widths:[18,23,17,13,24,14], required:['B','C'], dates:'B:B',
-  hints:['记录节点时，填写日期和节点名称。','同一天有多个节点时，每个节点填一行。','所属版本选填，名称须与团队排期一致。',
-         '只想标记某一天，只填日期和日期底色即可。','底色留空时，日历自动配色。','选择“无底色”可取消当天的底色。','也可输入六位色值，例如 #2D79E6。'],
+  hints:['记录节点时，填写日期和节点名称。', ...nodeHints],
+}
+const teamNodes = {
+  ...nodes,
+  name:'自定义节点', title:'团队共享节点',
+  hints:['填写日期和节点名称，例如“团建日”。','这里只记录团队活动，不改变上下班安排。',
+         '团队活动不会加入个人待办。', ...nodeHints],
 }
 const shifts = {
   name:'休假调班', title:'公司出勤调整', last:'D', note:'F', count:500,
@@ -57,7 +68,7 @@ function addSheet(book, spec) {
   for (const col of spec.required) {
     const range=cells(col+'6:'+col+end)
     range.format.fill=field
-    const missing = spec===nodes && col==='C'
+    const missing = spec.isNodeSheet && col==='C'
       ? 'AND(C6="",OR(COUNTA(D6:F6)>0,AND(B6<>"",G6="")))'
       : 'AND(COUNTA($B6:$'+last+'6)>0,'+col+'6="")'
     range.conditionalFormats.addCustom(missing,issue)
@@ -100,7 +111,7 @@ function addSheet(book, spec) {
     cells('G6:G'+end).conditionalFormats.addCustom('AND(C6<>"",G6<>"",G6<C6)',issue)
     cells('B6:G6').values=[['示例 1.0',excelDate('2026-12-11'),excelDate('2027-01-08'),
       excelDate('2027-01-13'),excelDate('2027-01-18'),excelDate('2027-01-22')]]
-  } else if (spec===nodes) {
+  } else if (spec.isNodeSheet) {
     cells('D6:D'+end).setNumberFormat('@')
     const colorColumn=cells('G6:G'+end)
     colorColumn.setNumberFormat('@')
@@ -127,7 +138,8 @@ async function writeWorkbook(filename, specs) {
     const data=await book.inspect({kind:'table', range:spec.name+'!B5:'+spec.last+'7', include:'values,formulas',
                                   tableMaxRows:3,tableMaxCols:8})
     console.log(data.ndjson)
-    const img=await book.render({sheetName:spec.name,range:'A1:'+spec.note+'13',scale:1.2,format:'png'})
+    const lastRow=Math.max(13,6+spec.hints.length)
+    const img=await book.render({sheetName:spec.name,range:'A1:'+spec.note+lastRow,scale:1.2,format:'png'})
     await fs.writeFile(spec.name+'.png',new Uint8Array(await img.arrayBuffer()))
   }
   const errors=await book.inspect({kind:'match',searchTerm:'#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!|#SPILL!|#CALC!',
@@ -137,5 +149,5 @@ async function writeWorkbook(filename, specs) {
   await output.save(filename)
 }
 
-await writeWorkbook('团队排期.xlsx', [versions, shifts])
+await writeWorkbook('团队排期.xlsx', [versions, shifts, teamNodes])
 await writeWorkbook('个人节点.xlsx', [nodes])

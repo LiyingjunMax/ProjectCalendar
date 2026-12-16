@@ -46,6 +46,7 @@ namespace ProjectCalendar.Tests
             var next = TaskAt(7, "下周");
             var holiday = TaskAt(4, "元旦值班");
             var schedule = Sheet(last, next, holiday, prior, first, TaskAt(2, "   "),
+                new Milestone(Monday, "团队活动", MilestoneKind.Team, "示例 1.0"),
                 new Milestone(Monday, "美术", MilestoneKind.Art, "示例 1.0"));
             var todos = new WeeklyTodos(storage);
             todos.Sync("Weekly.xlsx", schedule, Monday);

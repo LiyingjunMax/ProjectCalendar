@@ -17,6 +17,7 @@ namespace ProjectCalendar.Core
         private readonly string[] sharedStrings;
         private readonly bool date1904;
         private const int HeaderRow = 5;
+        private const string TeamNodes = "自定义节点", PersonalNodes = "其他节点";
         private static readonly string[] BackgroundColors =
             { "橙色", "蓝色", "青色", "红色", "紫色", "绿色", "粉色", "黄色", "无底色" };
         private static readonly Dictionary<string, string> StageHeaders = new Dictionary<string, string>
@@ -78,20 +79,20 @@ namespace ProjectCalendar.Core
             // Hidden tabs count too. Check the complete set before reading any cells
             // so a misplaced personal worksheet cannot be mistaken for a team file.
             var names = workbook.Workbook.Sheets.Elements<Sheet>().Select(s => s.Name?.Value?.Trim()).ToList();
-            bool hasTeam = names.Contains("版本排期") || names.Contains("休假调班");
-            bool hasPersonal = names.Contains("其他节点");
+            bool hasTeam = names.Contains("版本排期") || names.Contains("休假调班") || names.Contains(TeamNodes);
+            bool hasPersonal = names.Contains(PersonalNodes);
             if (hasTeam && hasPersonal)
-                throw new InvalidDataException("工作簿混合了团队排期和个人节点。请将「版本排期」「休假调班」放在团队排期表，将「其他节点」单独放在个人节点表。");
+                throw new InvalidDataException("工作簿混合了团队排期和个人节点。请将「版本排期」「休假调班」和可选的「自定义节点」放在团队排期表，将「其他节点」单独放在个人节点表。");
             if (kind == WorkbookKind.Team && hasPersonal)
                 throw new InvalidDataException("选到了个人节点表「其他节点」。请选择含「版本排期」和「休假调班」的团队排期表。");
             if (kind == WorkbookKind.Personal && hasTeam)
                 throw new InvalidDataException("选到了团队排期表。请选择含「其他节点」的个人节点表。");
 
-            string[] required = kind == WorkbookKind.Team ? new[] { "版本排期", "休假调班" } : new[] { "其他节点" };
+            string[] required = kind == WorkbookKind.Team ? new[] { "版本排期", "休假调班" } : new[] { PersonalNodes };
             var missing = required.Where(name => !names.Contains(name)).ToList();
             if (missing.Count > 0)
                 throw new InvalidDataException("缺少工作表「" + string.Join("」「", missing) + "」，请核对工作表名称。");
-            foreach (var name in required)
+            foreach (var name in required.Concat(new[] { TeamNodes }))
                 if (names.Count(n => n == name) > 1)
                     throw new InvalidDataException("工作表「" + name + "」重复，请只保留一个同名工作表。");
         }
@@ -100,7 +101,14 @@ namespace ProjectCalendar.Core
         {
             var milestones = new List<Milestone>();
             var backgrounds = new Dictionary<DateTime, string>();
-            foreach (var row in Rows("其他节点", "日期", "节点名称", "所属版本", "负责人", "备注"))
+            ReadNodes(MilestoneKind.Custom, milestones, backgrounds);
+            return new Schedule(new List<ProjectVersion>(), milestones, new Dictionary<DateTime, DayInfo>(), backgrounds);
+        }
+
+        private void ReadNodes(MilestoneKind kind, List<Milestone> milestones, Dictionary<DateTime, string> backgrounds)
+        {
+            string sheet = kind == MilestoneKind.Team ? TeamNodes : PersonalNodes;
+            foreach (var row in Rows(sheet, "日期", "节点名称", "所属版本", "负责人", "备注"))
             {
                 var date = row.Date("日期");
                 string color = row["日期底色"];
@@ -114,9 +122,8 @@ namespace ProjectCalendar.Core
                     if (row.Values.Count == 2) continue;
                 }
                 milestones.Add(new Milestone(date, row.Required("节点名称"),
-                    MilestoneKind.Custom, row["所属版本"], row["负责人"], row["备注"]));
+                    kind, row["所属版本"], row["负责人"], row["备注"]));
             }
-            return new Schedule(new List<ProjectVersion>(), milestones, new Dictionary<DateTime, DayInfo>(), backgrounds);
         }
 
         private Schedule ReadTeam()
@@ -155,12 +162,18 @@ namespace ProjectCalendar.Core
                 if (type != "上班" && type != "休息") throw row.Error("类型请填写「上班」或「休息」。");
                 overrides.Add(date, new DayInfo(type == "上班", row["名称"], isOverride: true));
             }
-            return new Schedule(versions, milestones, overrides);
+            var backgrounds = new Dictionary<DateTime, string>();
+            // Existing team workbooks have just the versions and work calendar sheets.
+            if (FindSheet(TeamNodes) != null) ReadNodes(MilestoneKind.Team, milestones, backgrounds);
+            return new Schedule(versions, milestones, overrides, teamBackgrounds: backgrounds);
         }
+
+        private Sheet FindSheet(string name) =>
+            workbook.Workbook.Sheets.Elements<Sheet>().FirstOrDefault(s => s.Name?.Value?.Trim() == name);
 
         private IEnumerable<Record> Rows(string sheetName, params string[] fields)
         {
-            var sheet = workbook.Workbook.Sheets.Elements<Sheet>().FirstOrDefault(s => s.Name?.Value?.Trim() == sheetName);
+            var sheet = FindSheet(sheetName);
             if (sheet?.Id == null || !workbook.TryGetPartById(sheet.Id.Value, out var part)
                 || !(part is WorksheetPart worksheet))
                 throw new InvalidDataException("排期表缺少工作表「" + sheetName + "」。");
@@ -178,7 +191,7 @@ namespace ProjectCalendar.Core
                 string title = Value(cell, headerRecord);
                 if (sheetName == "版本排期" && StageHeaders.TryGetValue(title, out string stage))
                     title = stage;
-                bool optional = sheetName == "其他节点" && title == "日期底色";
+                bool optional = (sheetName == PersonalNodes || sheetName == TeamNodes) && title == "日期底色";
                 if (!optional && !fields.Contains(title)) continue;
                 if (columns.ContainsValue(title)) throw headerRecord.Error("表头「" + title + "」重复。");
                 columns.Add(Column(cell), title);

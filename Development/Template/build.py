@@ -17,7 +17,8 @@ NODE = Path(sys.executable).resolve().parents[1] / 'node'
 CODEX_HOME = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
 SKILLS = CODEX_HOME / 'plugins/cache/openai-primary-runtime'
 WORKBOOKS = {
-    '团队排期.xlsx': [('版本排期', 'G', 'I', 10), ('休假调班', 'D', 'F', 9)],
+    '团队排期.xlsx': [('版本排期', 'G', 'I', 10), ('休假调班', 'D', 'F', 9),
+                      ('自定义节点', 'G', 'I', 14)],
     '个人节点.xlsx': [('其他节点', 'G', 'I', 12)],
 }
 

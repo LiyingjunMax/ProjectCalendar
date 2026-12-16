@@ -163,7 +163,8 @@ namespace ProjectCalendar.UI
                 string caption=date.ToString("yyyy年M月d日 ")+Week(date)+"  "+LunarCalendar.Full(date)+"  "+
                     festival+"  "+day.Name+(day.IsWorkday ? "  工作日" : "  休息日");
                 if(data.Background(date)!="") caption+="  "+data.Background(date);
-                if(items.Count>0) caption+="\n"+string.Join("\n",items.Take(10).Select(x=>(x.VersionName+"  "+StageName(x)).Trim()));
+                if(items.Count>0) caption+="\n"+string.Join("\n",items.Take(10).Select(x=>
+                    string.Join("  ",new[]{SourceLabel(x),x.VersionName,StageName(x)}.Where(t=>!string.IsNullOrWhiteSpace(t)))));
                 var btn=ActionButton(cell,(desktop ? "选择" : "")+caption.Trim(),()=>select(date),height);
                 if(desktop)
                 {

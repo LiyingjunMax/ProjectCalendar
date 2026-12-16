@@ -82,6 +82,8 @@ try {
         'tray-holiday'='托盘假期'; 'today-90'='桌面今日预览'; 'holiday-line'='假期倒计时'
         'desktop-mono-90'='等宽风格预览'; 'tray-festival'='节日节气颜色'
         'today-150'='桌面日历大图'; 'target-day'='选中目标日'; 'holiday-150'='目标日倒计时大图'
+        'team-agenda'='团建日与个人事项'; 'team-version'='团队节点版本详情'
+        'team-and-personal'='团队节点与个人待办'; 'team-only'='团队自定义节点'
     }
     foreach ($key in $pictures.Keys) {
         Copy-Item -LiteralPath "Development\bin\Test\preview\$key.png" -Destination "Preview\$($pictures[$key]).png" -Force

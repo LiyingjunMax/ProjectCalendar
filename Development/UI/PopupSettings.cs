@@ -44,7 +44,7 @@ namespace ProjectCalendar.UI
             var state=Text(failed ? "读取失败" : source.LastRead?.ToString("HH:mm:ss 已读取")??"等待读取",
                 11.5,failed ? Amber : Muted);
             var heading=Pair(Text(name,14.5),state,25);
-            var hint=Text(kind==WorkbookKind.Team ? "版本排期、休假调班  ·  可选 SVN 工作副本" :
+            var hint=Text(kind==WorkbookKind.Team ? "版本排期、休假调班、自定义节点  ·  可选 SVN 工作副本" :
                 "其他节点、待办和日期底色  ·  建议保存在本机",12,Muted);
             var location=Text(path,12,Soft);
             location.TextWrapping=TextWrapping.Wrap;
@@ -98,7 +98,10 @@ namespace ProjectCalendar.UI
                 Text("内置 2026、2027 年中国大陆放假调休安排。",12,Muted).Space(6,4),
                 Text("其他年份暂按双休计算，Excel 中的安排优先。",12,Muted).Space(6,4),
                 Rule().Space(0,15,0,10),
-                Text("本周工作节点",14).Space(6),
+                Text("团队自定义节点",14).Space(6),
+                Text("在团队表的「自定义节点」填日期和名称，如团建日。",12,Soft).Space(6,5),
+                Text("粉色标记团队活动，活动不改变出勤或个人待办。",12,Muted).Space(6,4),
+                Text("本周工作节点",14).Space(6,14),
                 Text("「其他节点」中本周的事项可在桌面打勾。",12,Soft).Space(6,5),
                 Text("完成状态保存在本机，点击标题可跳到当天。",12,Muted).Space(6,4),
                 Text("日期底色",14).Space(6,14),
