@@ -45,6 +45,9 @@ namespace ProjectCalendar.Tests
             root.UpdateLayout();
         }
         private static bool Has(Border root,string label) => Find<TextBlock>(root).Any(t=>PlainText(t)==label);
+        // Two different months can contribute a cell with the same day number.
+        private static Border DateRing(FrameworkElement root,string date) =>
+            ((Grid)ButtonFor(root,"选择"+date).Content).Children.OfType<Border>().Single();
 
         internal static void Run(Schedule model)
         {
@@ -88,12 +91,19 @@ namespace ProjectCalendar.Tests
             Expect(Has(updated,"2026年11月"),"previous month");
             Click(updated,"下个月");
             Click(updated,"跳转到美术截止");
-            Expect(Has(updated,"2027年1月") && Has(updated,"2026年12月15日"),"date stays fixed");
+            Expect(Has(updated,"2026年12月") && Has(updated,"2026年12月15日"),"visible stage keeps month and today");
+            updated=page.Build(original,Today,prefs,"",todos);
+            Runner.Arrange(updated);
+            Expect(Has(updated,"2026年12月") && DateRing(updated,"2027年1月8日").BorderThickness.Top>0,
+                "refresh keeps the visible stage selected on its original page");
             CheckTargetLine(updated,ArtTarget);
+            Click(updated,"跳转到切分支");
+            Expect(Has(updated,"2027年1月") && DateRing(updated,"2027年1月13日").BorderThickness.Top>0,
+                "stage beyond the last row opens its month");
             Click(updated,"回到今天");
             CheckTargetLine(updated);
             Click(updated,HolidayText);
-            Expect(Has(updated,"2027年1月"),"holiday link");
+            Expect(Has(updated,"2026年12月"),"visible holiday keeps month");
             CheckTargetLine(updated,"距离目标日有17天(13个工作日)");
             Runner.Render(updated,"holiday-jump");
             CheckCalendarGrid(updated,true);
@@ -101,6 +111,13 @@ namespace ProjectCalendar.Tests
             Expect(!Has(updated,"回到今天") && Has(updated,"2026年12月"),"clear holiday selection");
             CheckTargetDay(updated);
             CheckHolidayAtScale(original);
+            var adjacent=page.Build(original,new DateTime(2026,12,30),prefs,"",todos);
+            Runner.Arrange(adjacent);
+            Click(adjacent,"下个月");
+            Click(adjacent,"选择2026年12月30日");
+            Expect(Has(adjacent,"2027年1月") && Has(adjacent,"回到今天"),"today in a leading cell stays on January");
+            Click(adjacent,"回到今天");
+            Expect(Has(adjacent,"2026年12月") && !Has(adjacent,"回到今天"),"today button restores December");
             try
             {
                 events.Add(new Milestone(Today.AddDays(1),"确认设计素材清单",MilestoneKind.Custom,"","美术"));
@@ -172,8 +189,24 @@ namespace ProjectCalendar.Tests
             Click(panel,"上个月");
             Expect(Has(panel,"2026年12月"),"previous month clears selected day");
             CheckTargetLine(panel);
+            // December 2026 spans Monday 11/30 through Sunday 1/10, inclusive.
+            Click(panel,"选择2026年11月30日");
+            Expect(Has(panel,"2026年12月") && DateRing(panel,"2026年11月30日").BorderThickness.Top>0,
+                "first visible cell stays selected");
+            CheckTargetLine(panel);
+            Click(panel,"选择2026年11月30日");
+            Expect(!Has(panel,"回到今天"),"second click clears a leading date");
+            Click(panel,"选择2027年1月10日");
+            Expect(Has(panel,"2026年12月") && DateRing(panel,"2027年1月10日").BorderThickness.Top>0,
+                "last visible cell stays selected");
+            Click(panel,"下个月");
+            Expect(Has(panel,"2027年1月"),"next month follows the displayed page");
+            CheckTargetLine(panel);
+            Click(panel,"选择2026年12月31日");
+            Click(panel,"上个月");
+            Expect(Has(panel,"2026年12月"),"previous month follows the displayed page");
             Click(panel,"选择2027年1月4日");
-            Expect(Has(panel,"2027年1月"),"selecting a trailing date opens its month");
+            Expect(Has(panel,"2026年12月"),"selecting a trailing date keeps December");
             CheckTargetLine(panel,"距离目标日有20天(13个工作日)");
             Click(panel,"选择2027年1月8日");
             CheckTargetLine(panel,ArtTarget);
@@ -213,10 +246,11 @@ namespace ProjectCalendar.Tests
             var textBottom=first.TranslatePoint(new Point(0,first.ActualHeight),ring).Y;
             Expect(barTop>=ring.BorderThickness.Top+1 && textBottom<=ring.ActualHeight-ring.BorderThickness.Bottom-2,
                 "holiday label and stripe inside ring");
-            var next=Find<TextBlock>(grid).Single(x=>x.Text=="8");
-            var nextCell=(Grid)((Grid)next.Parent).Parent;
-            var gap=nextCell.TranslatePoint(new Point(0,0),grid).Y-cell.TranslatePoint(new Point(0,cell.ActualHeight),grid).Y;
-            Expect(gap>=(desktop ? 6 : 4),"weekly separation");
+            var nextCell=(Grid)ButtonFor(root,(desktop ? "选择" : "")+"2027年1月8日").Content;
+            // Measure in the grid's own coordinates without a round trip through the scaled window.
+            var gap=nextCell.TransformToAncestor(grid).Transform(new Point(0,0)).Y
+                -cell.TransformToAncestor(grid).Transform(new Point(0,cell.ActualHeight)).Y;
+            Expect(gap>=(desktop ? 6 : 4),"weekly separation measured "+gap.ToString("R")+" DIPs");
         }
 
         private static Button CheckHolidayLine(FrameworkElement root)
@@ -317,12 +351,6 @@ namespace ProjectCalendar.Tests
                 Runner.Render(panel,"saved-todo");
                 Expect(todos.Items.Single().VersionName=="示例 1.0" && Has(panel,"测试周会") &&
                     !Has(panel,"下周计划"),"only tasks this week, including version-linked tasks");
-                Border DateRing(string number)
-                {
-                    var grid=Find<System.Windows.Controls.Primitives.UniformGrid>(panel).Single(g=>g.Rows==6 && g.Columns==7);
-                    var day=Find<TextBlock>(grid).Single(t=>t.Text==number);
-                    return ((Grid)((Grid)day.Parent).Parent).Children.OfType<Border>().Single();
-                }
                 void CheckVersionCountdown()
                 {
                     var next=Find<TextBlock>(ButtonFor(panel,"下个节点")).ToList();
@@ -331,8 +359,8 @@ namespace ProjectCalendar.Tests
                         "custom tasks cannot replace the version countdown");
                     Expect(Find<TextBlock>(ButtonFor(panel,"跳转到美术截止")).Any(t=>t.Text=="美术截止" && t.Foreground==Paint(Amber)),
                         "art remains the highlighted version stage");
-                    Expect(DateRing("16").Background is SolidColorBrush && store.Data.Background(Today.AddDays(2))=="绿色" &&
-                        DateRing("17").Background is SolidColorBrush green && green.Color==((SolidColorBrush)DateFill.Resolve(store.Data,Today.AddDays(2))).Color,
+                    Expect(DateRing(panel,"2026年12月16日").Background is SolidColorBrush && store.Data.Background(Today.AddDays(2))=="绿色" &&
+                        DateRing(panel,"2026年12月17日").Background is SolidColorBrush green && green.Color==((SolidColorBrush)DateFill.Resolve(store.Data,Today.AddDays(2))).Color,
                         "custom task and date-only highlight remain on the calendar");
                 }
                 CheckVersionCountdown();
@@ -340,10 +368,11 @@ namespace ProjectCalendar.Tests
                 Expect(Has(panel,"1 / 1 已完成"),"custom task remains checkable");
                 CheckVersionCountdown();
                 Click(panel,"跳转到 测试周会");
-                Expect(Has(panel,"回到今天") && DateRing("16").BorderThickness.Top>0,"completed task jumps to its date");
+                Expect(Has(panel,"回到今天") && DateRing(panel,"2026年12月16日").BorderThickness.Top>0,"completed task jumps to its date");
                 Click(panel,"回到今天");
                 Click(panel,"下个节点");
-                Expect(Has(panel,"2027年1月") && DateRing("8").BorderThickness.Top>0,"version countdown jumps to art deadline");
+                Expect(Has(panel,"2026年12月") && DateRing(panel,"2027年1月8日").BorderThickness.Top>0,
+                    "countdown selects the visible January deadline on December's page");
                 Click(panel,"回到今天");
 
                 var customOnly=new Schedule(new List<ProjectVersion>(),

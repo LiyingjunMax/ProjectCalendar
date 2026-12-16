@@ -73,7 +73,7 @@ namespace ProjectCalendar.UI
             {
                 today=day.Date;
                 versionName=null;
-                month=today;
+                month=MonthView.MonthOf(today);
                 target=null;
             }
             Draw();
@@ -139,7 +139,7 @@ namespace ProjectCalendar.UI
             var date=ink.Type(stamp,ink.Mono ? 32 : 26,ink.Main,ink.Mono);
             var weekday=ink.Type(Week(today),14,ink.Song ? "#FFFFFF" : ink.Sub);
             var label=Box(weekday,ink.Song ? "#AA4835" : "#00000000",2,ink.Song ? 5 : 0,ink.Song ? 2 : 0);
-            var browsing=target!=null || month.Year!=today.Year || month.Month!=today.Month;
+            var browsing=target!=null || month!=MonthView.MonthOf(today);
             var caption=Row(date);
             if(browsing && ink.Clear)
             {
@@ -158,7 +158,7 @@ namespace ProjectCalendar.UI
             AutomationProperties.SetName(grip,"长按移动日历");
             DesktopHost.SetMoveHandle(grip,true);
             var actions=Row();
-            if(browsing) actions.Children.Add(TodayButton(()=>GoTo(today),ink).Space(0,0,4));
+            if(browsing) actions.Children.Add(TodayButton(ReturnToday,ink).Space(0,0,4));
             actions.Children.Add(grip);
             return Pair(caption,actions,46).Space(3,-5,0,5);
         }
@@ -179,7 +179,7 @@ namespace ProjectCalendar.UI
             var actions=Row();
             if(version!=current)
                 actions.Children.Add(Control(ink.Type("返回当前版本",12.5,ink.Accent),
-                    "返回当前版本",()=>{ versionName=null; GoTo(today); },30,100));
+                    "返回当前版本",()=>{ versionName=null; ReturnToday(); },30,100));
             if(data.Versions.Count>1)
                 actions.Children.Add(NavigationPair(VersionArrow(data,version,-1,ChangeVersion,ink),
                     VersionArrow(data,version,1,ChangeVersion,ink)));
@@ -188,7 +188,8 @@ namespace ProjectCalendar.UI
         private void ChangeVersion(ProjectVersion chosen)
         {
             versionName=chosen.Name;
-            GoTo(chosen==current ? today : chosen.NextStage(today)?.Date ?? chosen.Release);
+            if(chosen==current) ReturnToday();
+            else GoTo(chosen.NextStage(today)?.Date ?? chosen.Release);
         }
 
         private FrameworkElement Stages(Milestone next)
@@ -259,13 +260,19 @@ namespace ProjectCalendar.UI
         private void GoTo(DateTime date)
         {
             if(date.Year<1901 || date.Year>2100) return;
-            month=date;
+            month=MonthView.MonthForSelection(month,date);
             target=date==today ? (DateTime?)null : date;
+            Draw();
+        }
+        private void ReturnToday()
+        {
+            month=MonthView.MonthOf(today);
+            target=null;
             Draw();
         }
         private void ShiftMonth(int step)
         {
-            var next=new DateTime(month.Year,month.Month,1).AddMonths(step);
+            var next=month.AddMonths(step);
             if(next.Year<1901 || next.Year>2100) return;
             month=next;
             target=null;

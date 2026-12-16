@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -184,10 +185,12 @@ namespace ProjectCalendar.Tests
                 Render(popup.Surface,"tray-festival");
                 DesktopTests.Click(popup.Surface,"查看元旦假期");
                 Render(popup.Surface,"tray-holiday");
+                Require(Labels(popup.Surface).Contains("2026 年 12 月"),"visible holiday keeps the popup on December");
                 DesktopTests.CheckCalendarGrid(popup.Surface,false);
-                popup.SelectDay(new DateTime(2027,1,8));
+                DesktopTests.Click(popup.Surface,"2027年1月8日");
                 Render(popup.Surface,"day");
-                Require(Labels(popup.Surface).Contains("美术截止"),"selected date");
+                Require(Labels(popup.Surface).Contains("2026 年 12 月") && Labels(popup.Surface).Contains("美术截止"),
+                    "January cell opens its agenda on December's page");
                 DesktopTests.Click(popup.Surface,"回到今天");
                 Render(popup.Surface,"tray-today");
                 Require(Labels(popup.Surface).Contains("剩余17个工作日"),"return today on popup");
@@ -216,9 +219,71 @@ namespace ProjectCalendar.Tests
                 DesktopTests.Click(popup.Surface,"上个版本");
                 Render(popup.Surface,"tray-back");
                 Require(Labels(popup.Surface).Contains("示例 1.1"),"previous version");
+                CheckPopupNavigation(popup,model);
                 popup.Close();
             }
             Console.WriteLine("OK  WPF desktop, month, date, version and settings surfaces rendered");
+        }
+
+        private static void CheckPopupNavigation(CalendarPopup popup,Schedule model)
+        {
+            const string december="2026 年 12 月", january="2027 年 1 月";
+            void Click(string name)
+            {
+                DesktopTests.Click(popup.Surface,name);
+                Arrange(popup.Surface);
+            }
+            void Press(Key key)
+            {
+                Require(popup.NavigateCalendar(key),"calendar key "+key);
+                Arrange(popup.Surface);
+            }
+            void Check(string month,string detail)
+            {
+                var labels=Labels(popup.Surface).ToList();
+                Require(labels.Contains(month) && labels.Any(t=>t.Contains(detail)),month+" with "+detail+" selected");
+            }
+
+            popup.Prepare(model,Sample,"",CalendarPopup.Page.Versions);
+            Arrange(popup.Surface);
+            Click("查看 美术 当天的安排");
+            Check(december,"美术截止");
+            popup.Sync(model,Sample,"");
+            popup.Navigate(CalendarPopup.Page.Calendar); // Sync defers rendering while the popup is hidden.
+            Arrange(popup.Surface);
+            Check(december,"1 月 8 日");
+            Click("查看所有版本的排期");
+            Click("查看 分支 当天的安排");
+            Check(january,"切分支");
+            Click("回到今天");
+            Check(december,"今天   12 月 15 日");
+
+            Click("2026年11月30日");
+            Check(december,"11 月 30 日");
+            Press(Key.Left);
+            Check("2026 年 11 月","11 月 29 日");
+            Press(Key.Home);
+            Click("2027年1月10日");
+            Check(december,"1 月 10 日");
+            Press(Key.Right);
+            Check(january,"1 月 11 日");
+            Click("2026年12月31日");
+            Check(january,"12 月 31 日");
+            Press(Key.PageUp);
+            Check(december,"12 月 31 日");
+            Click("2027年1月8日");
+            Press(Key.PageDown);
+            Check(january,"1 月 8 日");
+
+            popup.Prepare(model,new DateTime(2026,12,30),"");
+            Arrange(popup.Surface);
+            Click("2027年1月8日");
+            Click("下个月");
+            Check(january,"1 月 8 日");
+            Click("2026年12月30日");
+            Check(january,"回到今天");
+            Press(Key.Home);
+            Check(december,"今天   12 月 30 日");
         }
 
         private static IEnumerable<string> Labels(DependencyObject root)
@@ -227,12 +292,17 @@ namespace ProjectCalendar.Tests
             for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
                 foreach(string text in Labels(VisualTreeHelper.GetChild(root,i))) yield return text;
         }
-        internal static RenderTargetBitmap Render(FrameworkElement root,string name)
+        internal static void Arrange(FrameworkElement root)
         {
             int w=(int)root.Width, h=(int)root.Height;
             root.Measure(new Size(w,h));
             root.Arrange(new Rect(0,0,w,h));
             root.UpdateLayout();
+        }
+        internal static RenderTargetBitmap Render(FrameworkElement root,string name)
+        {
+            int w=(int)root.Width, h=(int)root.Height;
+            Arrange(root);
             var image=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
             image.Render(root);
             var png=new PngBitmapEncoder();

@@ -2,6 +2,11 @@
 
 [项目首页](README.md) · [开发指南](Development/README.md)
 
+## [2.4.1](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.4.1)
+
+- 桌面和托盘月历中，点选当前页可见的上月或下月日期时，直接在原页圈选该日期。点击节点或假期时也遵循这一规则，只有目标日期在当前页之外才自动翻月。
+- 翻月箭头和 Page Up、Page Down 从月历标题所示月份翻一页。「回到今天」和托盘的 Home 键始终回到本月。
+
 ## [2.4.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.4.0)
 
 - 团队表新增可选的「自定义节点」页，列名和位置与个人表「其他节点」一致。可填写团建日等活动的名称、备注和日期底色。已有两页团队表可继续使用，需要时从新模板单独复制这一页即可，个人表无需改动。

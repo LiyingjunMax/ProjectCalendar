@@ -18,7 +18,7 @@ namespace ProjectCalendar.UI
         private readonly ResourceDictionary styles;
         private TextBlock clock;
         private Schedule data=Schedule.Empty;
-        private DateTime today, selected;
+        private DateTime today, month, selected;
         private string versionName;
         internal bool Hold;
         internal enum Page { Calendar, Versions, Settings }
@@ -53,23 +53,32 @@ namespace ProjectCalendar.UI
             Deactivated+=(s,e)=>{ if(!Hold && IsVisible) Hide(); };
             PreviewKeyDown+=(s,e)=>{
                 if(e.Key==Key.Escape) { Hide(); e.Handled=true; }
-                if(page!=Page.Calendar) return;
-                if(e.Key==Key.PageDown) ShiftMonth(1);
-                else if(e.Key==Key.PageUp) ShiftMonth(-1);
-                else if(e.Key==Key.Home) SelectDay(today);
-                else if(e.Key==Key.Right) SelectDay(selected.AddDays(1));
-                else if(e.Key==Key.Left) SelectDay(selected.AddDays(-1));
-                else if(e.Key==Key.Up) SelectDay(selected.AddDays(-7));
-                else if(e.Key==Key.Down) SelectDay(selected.AddDays(7));
-                else return;
-                e.Handled=true;
+                else if(NavigateCalendar(e.Key)) e.Handled=true;
             };
+        }
+
+        internal bool NavigateCalendar(Key key)
+        {
+            if(page!=Page.Calendar) return false;
+            switch(key)
+            {
+                case Key.PageDown: ShiftMonth(1); break;
+                case Key.PageUp: ShiftMonth(-1); break;
+                case Key.Home: ReturnToday(); break;
+                case Key.Right: SelectDay(selected.AddDays(1)); break;
+                case Key.Left: SelectDay(selected.AddDays(-1)); break;
+                case Key.Up: SelectDay(selected.AddDays(-7)); break;
+                case Key.Down: SelectDay(selected.AddDays(7)); break;
+                default: return false;
+            }
+            return true;
         }
 
         internal void Prepare(Schedule model, DateTime now, string message, Page target=Page.Calendar)
         {
             data=model;
             today=selected=now.Date;
+            month=MonthView.MonthOf(today);
             error=message;
             versionName=null;
             page=target;
@@ -77,19 +86,31 @@ namespace ProjectCalendar.UI
         }
         internal void Sync(Schedule model, DateTime day, string message)
         {
-            if(selected==today) selected=day;
-            today=day;
+            if(today!=day.Date && selected==today)
+            {
+                selected=day.Date;
+                month=MonthView.MonthOf(selected);
+            }
+            today=day.Date;
             data=model;
             error=message;
             if(IsVisible) Render();
         }
-        internal void SelectDay(DateTime date)
+        internal void SelectDay(DateTime date) => SelectDay(date,MonthView.MonthForSelection(month,date));
+        private void SelectDay(DateTime date,DateTime displayedMonth)
         {
             if(date.Year<1901 || date.Year>2100) return;
+            month=displayedMonth;
             selected=date.Date;
             Navigate(Page.Calendar);
         }
-        private void ShiftMonth(int offset) => SelectDay(selected.AddMonths(offset));
+        private void ReturnToday() => SelectDay(today,MonthView.MonthOf(today));
+        private void ShiftMonth(int offset)
+        {
+            var next=month.AddMonths(offset);
+            int day=Math.Min(selected.Day,DateTime.DaysInMonth(next.Year,next.Month));
+            SelectDay(next.AddDays(day-1),next);
+        }
         internal void Navigate(Page target)
         {
             page=target;
@@ -127,7 +148,8 @@ namespace ProjectCalendar.UI
             clock.FontFamily=new FontFamily("Segoe UI");
             clock.FontWeight=FontWeights.Light;
             var tools=Row();
-            if(selected!=today) tools.Children.Add(TodayButton(()=>SelectDay(today)).Space(0,0,8));
+            if(selected!=today || month!=MonthView.MonthOf(today))
+                tools.Children.Add(TodayButton(ReturnToday).Space(0,0,8));
             tools.Children.Add(IconButton(SettingsIcon,"设置",()=>Navigate(Page.Settings)));
             tools.Children.Add(IconButton(CloseIcon,"关闭",Hide));
             var head=Pair(clock,tools,43);
@@ -144,10 +166,10 @@ namespace ProjectCalendar.UI
                 holidayLink=ActionButton(label.Space(5,0,3),"查看"+holiday.Name+"假期  "+range,
                     ()=>SelectDay(holiday.Start),27);
             }
-            var nav=Pair(Text(selected.ToString("yyyy 年 M 月"),16),
+            var nav=Pair(Text(month.ToString("yyyy 年 M 月"),16),
                 Row(IconButton(ArrowLeft,"上个月",()=>ShiftMonth(-1)),
                     IconButton(ArrowRight,"下个月",()=>ShiftMonth(1))),40);
-            var days=MonthView.Build(data,selected,today,selected,SelectDay);
+            var days=MonthView.Build(data,month,today,selected,SelectDay);
             var date=(selected==today ? "今天   " : "")+selected.ToString("M 月 d 日   ")+Week(selected);
             var versions=ActionButton(Row(Icon(Layers,15,Aqua),Text("版本排期",13,Aqua).Space(5,0,3),Icon(ArrowRight,14,Aqua)),
                 "查看所有版本的排期",()=>Navigate(Page.Versions),32,102);

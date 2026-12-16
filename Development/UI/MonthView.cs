@@ -16,6 +16,21 @@ namespace ProjectCalendar.UI
         private const int DesktopRow=DesktopCell+6, PopupRow=PopupCell+4;
         internal const int DesktopRowsHeight=Weeks*DesktopRow, PopupRowsHeight=Weeks*PopupRow;
 
+        internal static DateTime MonthOf(DateTime date) => new DateTime(date.Year,date.Month,1);
+
+        private static DateTime GridStart(DateTime month)
+        {
+            var first=MonthOf(month);
+            return first.AddDays(-((int)first.DayOfWeek+6)%7);
+        }
+
+        // A page includes the leading and trailing dates of adjacent months.
+        internal static DateTime MonthForSelection(DateTime month,DateTime date)
+        {
+            var start=GridStart(month);
+            return date>=start && date<start.AddDays(Weeks*7) ? month : MonthOf(date);
+        }
+
         internal static Border Bar(string color,double width,double height=3)
         {
             var line=Box(null,color,1);
@@ -92,8 +107,7 @@ namespace ProjectCalendar.UI
                 names.Children.Add(label);
             }
             var grid=new UniformGrid { Rows=Weeks,Columns=7,Height=desktop ? DesktopRowsHeight : PopupRowsHeight };
-            var first=new DateTime(month.Year,month.Month,1);
-            var monday=first.AddDays(-((int)first.DayOfWeek+6)%7);
+            var monday=GridStart(month);
             for(int i=0;i<Weeks*7;i++)
             {
                 DateTime date=monday.AddDays(i);

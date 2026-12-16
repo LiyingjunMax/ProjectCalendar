@@ -4,7 +4,7 @@
 
 工程文件为 [ProjectCalendar.csproj](ProjectCalendar.csproj)，使用 C# 7.3、WPF 和 .NET Framework 4.8。以下 PowerShell 命令均从**仓库根目录**运行，根目录下应能看到 `build.ps1` 和 `Development`。
 
-`main` 分支保存源码和模板，`release` 分支保存 Windows 运行文件。当前稳定版是 [2.4.0](https://github.com/LiyingjunMax/ProjectCalendar/tree/v2.4.0)。
+`main` 分支保存源码和模板，`release` 分支保存 Windows 运行文件。当前稳定版是 [2.4.1](https://github.com/LiyingjunMax/ProjectCalendar/tree/v2.4.1)。
 
 ## 获取与构建
 

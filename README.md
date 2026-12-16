@@ -4,7 +4,7 @@
 
 [发布记录](https://github.com/LiyingjunMax/ProjectCalendar/releases) · [团队排期模板](Development/Template/团队排期.xlsx) · [个人节点模板](Development/Template/个人节点.xlsx) · [使用说明](Development/使用说明.txt) · [更新日志](CHANGELOG.md) · [开发指南](Development/README.md)
 
-> **[2.4.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.4.0) 新增团队「自定义节点」。** 从 2.3.0 升级可继续使用原来的两份表。需要记录团建或培训时，备份团队表后，从新模板复制「自定义节点」工作表即可。
+> **[2.4.1](https://github.com/LiyingjunMax/ProjectCalendar/releases/tag/v2.4.1) 支持跨月原位选中。** 桌面和托盘月历都会在当前页圈选可见日期。比如在 12 月页点选已经显示的元旦，月历仍停在 12 月。
 >
 > 从 2.2.0 或更早版本升级时，请先备份 `项目日历.xlsx`，再按[旧表迁移](#旧表迁移)将团队排期和个人节点分开。
 
@@ -14,7 +14,7 @@
 
 适用于 **Windows 10 22H2 或更高版本**，需要 .NET Framework 4.8。日历能直接读取 `.xlsx`，编辑排期时可用 Excel 或兼容软件。
 
-1. [下载 Windows 便携版 2.4.0](https://github.com/LiyingjunMax/ProjectCalendar/releases/download/v2.4.0/ProjectCalendar-Windows.zip)，或[从源码构建](Development/README.md)。
+1. [下载 Windows 便携版 2.4.1](https://github.com/LiyingjunMax/ProjectCalendar/releases/download/v2.4.1/ProjectCalendar-Windows.zip)，或[从源码构建](Development/README.md)。
 2. 将整个压缩包解压到可写目录，双击 `项目日历.exe`。首次运行默认读取程序同目录下的两份工作簿。
 3. 点击任务栏通知区域的单色日历图标，在弹窗底部打开团队表或个人表。右键图标也能分别打开两份文件。编辑并保存后，日历通常在两秒内刷新。
 
@@ -60,7 +60,7 @@
 
 ### 团队表 · 自定义节点（可选）
 
-用这一页记录团建、培训等团队活动。已有的两页团队表可直接沿用。需要记录活动时，从 2.4.0 团队模板把「自定义节点」这一个工作表复制到现有团队表即可，个人表无需调整。
+用这一页记录团建、培训等团队活动。已有的两页团队表可直接沿用。需要记录活动时，先备份团队表，再从新版团队模板把「自定义节点」这一个工作表复制到现有团队表即可，个人表无需调整。
 
 | 日期 | 节点名称 | 所属版本 | 负责人 | 备注 | 日期底色 |
 | --- | --- | --- | --- | --- | --- |
@@ -86,13 +86,14 @@
 ## 桌面与托盘
 
 <p align="center">
-  <img src="docs/images/desktop.png" width="50%" alt="桌面月历，选中未来日期查看自然日和工作日倒计时">
+  <img src="docs/images/desktop.png" width="50%" alt="桌面月历，留在 12 月页查看元旦倒计时">
   <img src="docs/images/tray.png" width="42%" alt="托盘月历，同一天的个人待办和团队活动">
 </p>
 
 | 想做什么 | 操作 |
 | --- | --- |
 | 查看还有多久 | 点未来日期、节点或假期行，查看自然日和工作日倒计时。再点同一天取消圈选。 |
+| 跨月查看 | 点击节点或假期时，只有目标日期在当前页之外才自动翻月。翻月箭头始终从标题所示月份向前或向后翻一页。 |
 | 回到今天 | 浏览其他日期或月份时，桌面和托盘月历顶栏才会显示白底「回到今天」按钮。点击后保留所选版本。 |
 | 切换版本 | 有多个版本时，点版本行右侧的箭头。点「返回当前版本」回到当前排期和今天。 |
 | 处理待办 | 点方框勾选或撤销，点名称定位日期。没有本周事项时，列表自动收起。 |
